@@ -26,3 +26,24 @@ test('Gleicher Barcode: Variante und Region vom vorhandenen Exemplar vorausgewä
   await expect(page.getByLabel('Fassung')).toHaveCount(0); // mit Variante keine zusätzliche Fassungswahl
   expect(fehler).toEqual([]);
 });
+
+test('Unbekannter Barcode: Suchtext und Treffer bleiben, wenn man von einem falschen Treffer zurückgeht', async ({ page }) => {
+  const fehler = fehlerSammeln(page);
+  await anmelden(page, 'admin');
+  await page.request.post('/api/katalog', { data: { typ: 'spiel', titel: 'Rückweg-Spiel (E2E)', plattformen: ['Xbox One'], veroeffentlichen: true } });
+  await page.goto('/?app=1#/neu?barcode=4006381333962');
+  const feld = page.getByPlaceholder('Spiel suchen und zuordnen …');
+  await feld.pressSequentially('Rückweg-Spiel', { delay: 30 });
+  const treffer = page.getByRole('button', { name: /Rückweg-Spiel \(E2E\)/ }).first();
+  await treffer.click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Neuer Artikel' })).toBeVisible();
+  await page.goBack();
+  await expect(feld).toHaveValue('Rückweg-Spiel');
+  await expect(treffer).toBeVisible();
+  await expect(page.getByText('4006381333962')).toBeVisible();
+  // Ein neuer Barcode beginnt mit leerem Suchfeld
+  await feld.fill('4006381333979');
+  await expect(page.getByText('4006381333979')).toBeVisible();
+  await expect(feld).toHaveValue('');
+  expect(fehler).toEqual([]);
+});

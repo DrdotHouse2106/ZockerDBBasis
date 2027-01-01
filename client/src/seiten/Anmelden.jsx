@@ -6,7 +6,7 @@ import { istApp } from '../zugang.js';
 import Symbol from '../komponenten/Symbole.jsx';
 import Fusszeile from '../komponenten/Fusszeile.jsx';
 import { captchaNachweis, CaptchaHinweis } from '../captcha.jsx';
-import { MODUL } from '../erweiterungen.jsx';
+import { MODUL, Andockpunkt } from '../erweiterungen.jsx';
 
 export default function Anmelden() {
   const { auth, aktualisiere } = useSitzung();
@@ -218,6 +218,9 @@ export default function Anmelden() {
             <p className="text-center text-sm"><a href="#/passwort-vergessen" className="text-akzent-hell underline">Passwort vergessen?</a></p>
           )}
         </form>
+
+        {/* Andockpunkt „anmeldung.unten“: Zusatzmodule können unter der Anmeldemaske etwas anbieten (z. B. eine Demo) */}
+        {!zweiFaktor && modus === 'anmelden' && <Andockpunkt name="anmeldung.unten" />}
 
         {!registrierungMoeglich && !zweiFaktor && (
           auth?.zugangsanfragen ? <ZugangAnfragen auth={auth} /> : (

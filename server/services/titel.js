@@ -62,9 +62,16 @@ const herstellerVorPlattform = new RegExp(`^\\s*(${HERSTELLER.join('|')})\\s+(?=
 const SPRACHKUERZEL = '(en|eng|de|ger|deu|dt|fr|fra|fre|it|ita|es|esp|spa|nl|pl|pol|ru|rus|pt|por|cz|cs|hu|tr)';
 const fuellRegex = new RegExp(`\\b(${FUELLWOERTER.join('|')})\\b`, 'gi');
 
+// Händlerkürzel ausschreiben („Xb-one-gears Of War Ultimate Ed.“), damit Plattform und Titel erkannt werden
+const ausgeschrieben = (name) => String(name ?? '')
+  .replace(/\b(xb[-\s]?(one|1)|xbone|xone)\b/gi, 'Xbox One')
+  .replace(/\b(xb[-\s]?|x)360\b/gi, 'Xbox 360')
+  .replace(/\b(xb[-\s]?(series[-\s]?x|sx|xs)|xbox[-\s]?sx|xsrx|xsx)\b/gi, 'Xbox Series X')
+  .replace(/\bed\.(?=\W|$)/gi, 'Edition');
+
 export function bereinigeProduktname(name) {
   if (!name) return '';
-  let t = String(name)
+  let t = ausgeschrieben(name)
     .replace(/\[[^\]]*\]/g, ' ') // [PlayStation 4]
     // Text in anderen Schriften („Русская Версия“) – der Katalog führt lateinische Titel
     .replace(/[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Arabic}]+/gu, ' ')
@@ -126,18 +133,20 @@ const ARABISCH = Object.fromEntries(Object.entries(ROEMISCH).map(([a, r]) => [r,
  * Suchbegriffe für einen Produktnamen aus einer Barcode-Datenbank – vom genauesten zum gröbsten:
  * bereinigt, ohne Zusätze hinter „ - “ (Editionen, Verpackung), und jeweils mit Zahl ↔ römischer Zahl („4“ ↔ „IV“).
  */
-export function suchbegriffe(produktname, max = 6) {
+export function suchbegriffe(produktname, max = 8) {
   const bereinigt = bereinigeProduktname(produktname);
   const ohneZusatz = bereinigt.split(/\s+[-–]\s+/)[0].trim();
   // „Xxl2“ → „Xxl 2“ (Händler schreiben Zahlen oft ans Wort)
   const getrennt = ohneZusatz.replace(/([a-zäöü]{2,})(\d{1,2})\b/gi, '$1 $2');
   const ohneEdition = ohneZusatz.replace(/\b(bonus|limited|special|collector'?s|deluxe|gold|goty|game of the year|complete|premium|day one|steelbook)\s+edition\b.*$/i, '').trim();
   const liste = [];
+  // Bis einschließlich „Edition“ („Gears Of War Ultimate Edition Hd Remastered“ → „… Ultimate Edition“)
+  const bisEdition = getrennt.match(/^.+?\sEdition\b/i)?.[0] ?? '';
   // Bis einschließlich der Fortsetzungsnummer („Call Of Duty: Modern Warfare 3 Russian …“ → „… Modern Warfare 3“)
   const bisNummer = getrennt.match(/^(.+?\S\s+(?:\d{1,2}|[IVX]{1,4}))\b/)?.[1] ?? '';
   // Notfalls nur die ersten Wörter („Asterix & Obelix“), damit überhaupt etwas zur Auswahl steht
   const kurz = getrennt.split(/\s+/).slice(0, 3).join(' ');
-  for (const t of [bereinigt, ohneZusatz, getrennt, ohneEdition, bisNummer, kurz]) {
+  for (const t of [bereinigt, ohneZusatz, getrennt, bisEdition, ohneEdition, bisNummer, kurz]) {
     if (!t || t.length < 2) continue;
     liste.push(t);
     // Zahl ↔ römische Zahl (nur ganze Wörter, z. B. „Creed 4:“ → „Creed IV:“)
@@ -152,8 +161,10 @@ export function suchbegriffe(produktname, max = 6) {
 
 /** Plattform-Begriff im Produktnamen (z. B. „Ps3“) – zum Vorsortieren der Treffer. */
 export function plattformImNamen(produktname) {
-  const m = String(produktname ?? '').replace(ZAHL_HERSTELLER, ' ').match(plattformRegex);
-  return m ? m[0].trim() : null;
+  const m = ausgeschrieben(produktname).replace(ZAHL_HERSTELLER, ' ').match(plattformRegex);
+  if (!m) return null;
+  // „Microsoft Xbox … Xbox One“: die genauere Angabe zählt
+  return ((/^xbox$/i.test(m[0]) && m.find((x) => /^xbox\s*\S/i.test(x))) || m[0]).trim();
 }
 
 /** Titel vergleichbar machen: klein, römische Zahlen als Ziffern, ohne Satzzeichen und „The“. */

@@ -6,28 +6,30 @@ import { useSitzung } from '../sitzung.js';
 import Avatar from './Avatar.jsx';
 import Fusszeile from './Fusszeile.jsx';
 import Glocke from './Glocke.jsx';
+import Startfrage from './Startfrage.jsx';
 import { MODUL, Andockpunkt } from '../erweiterungen.jsx';
+import { istEinfach } from '../../../shared/konstanten.js';
 
 // Der Eintrag neben der Sammlung kann von einem Zusatzmodul kommen (zockerdb.de: „Wert“), sonst die Statistik.
 // Ein Zusatzmodul mit eigener Startseite (MODUL.startseite = { pfad, label, symbol }) setzt sie an die erste Stelle; das Scannen
 // steckt dann auf der Seite „Hinzufügen“ (großer Knopf) und braucht keinen eigenen Tab.
-const START = MODUL.startseite ?? null;
-const SAMMLUNG = { pfad: START ? '/sammlung' : '/', label: 'Sammlung', symbol: 'sammlung' };
 const WEITERES = MODUL.hauptnavigation ?? { pfad: '/statistik', label: 'Statistik', symbol: 'statistik' };
-const NAVIGATION = [
-  ...(START ? [START] : []),
-  SAMMLUNG,
-  WEITERES,
-  { pfad: '/neu', label: 'Hinzufügen', symbol: 'plus', hervorgehoben: true },
-  ...(START ? [] : [{ pfad: '/neu?scan=1', label: 'Scannen', symbol: 'scan' }]),
-  { pfad: '/einstellungen', label: 'Mehr', symbol: 'einstellungen' },
-];
-// Desktop: die zusätzlichen Einträge stehen nach den ersten Plätzen (Startseite, Sammlung, Wert/Statistik)
-const DESKTOP_AB = START ? 3 : 2;
+/** Hauptnavigation – im einfachen Modus ohne die Startseite des Zusatzmoduls (Entdecken), dafür mit „Scannen“. */
+function navigation(einfach) {
+  const start = einfach ? null : MODUL.startseite ?? null;
+  return [
+    ...(start ? [start] : []),
+    { pfad: MODUL.startseite ? '/sammlung' : '/', label: 'Sammlung', symbol: 'sammlung' },
+    WEITERES,
+    { pfad: '/neu', label: 'Hinzufügen', symbol: 'plus', hervorgehoben: true },
+    ...(start ? [] : [{ pfad: '/neu?scan=1', label: 'Scannen', symbol: 'scan' }]),
+    { pfad: '/einstellungen', label: 'Mehr', symbol: 'einstellungen' },
+  ];
+}
 
-// Zusätzliche Einträge nur in der Desktop-Navigation
+// Zusätzliche Einträge nur in der Desktop-Navigation (im einfachen Modus nur der Katalog)
 const NUR_DESKTOP = [
-  { pfad: '/katalog', label: 'Katalog', symbol: 'suche' },
+  { pfad: '/katalog', label: 'Katalog', symbol: 'suche', einfach: true },
   { pfad: '/kalender', label: 'Kalender', symbol: 'kalender' },
   ...(MODUL.desktop ?? []),
 ];
@@ -57,7 +59,11 @@ export default function Layout({ route, titel, zurueck, aktionen, titelImInhalt 
     html.style.overscrollBehavior = 'none';
     return () => { [html.style.overflow, html.style.overscrollBehavior] = vorher; };
   }, [vollbild]);
-  const desktop = NUR_DESKTOP.filter((e) => !e.sichtbar || e.sichtbar(auth));
+  const einfach = istEinfach(benutzer);
+  const NAVIGATION = navigation(einfach);
+  // Desktop: die zusätzlichen Einträge stehen nach den ersten Plätzen (Startseite, Sammlung, Wert/Statistik)
+  const DESKTOP_AB = NAVIGATION[0].pfad === '/sammlung' || NAVIGATION[0].pfad === '/' ? 2 : 3;
+  const desktop = NUR_DESKTOP.filter((e) => (!e.sichtbar || e.sichtbar(auth)) && (!einfach || e.einfach));
   // Öffentliche Katalogseiten ohne Anmeldung: schlanker Rahmen ohne Navigation
   if (!benutzer) {
     return (
@@ -92,7 +98,7 @@ export default function Layout({ route, titel, zurueck, aktionen, titelImInhalt 
               <Symbol name="zurueck" className="size-6" />
             </button>
           ) : (
-            <a href="#/" className="flex shrink-0 items-center gap-2 font-bold" aria-label={START ? 'Zur Startseite' : 'Zur Sammlung'}>
+            <a href="#/" className="flex shrink-0 items-center gap-2 font-bold" aria-label={MODUL.startseite && !einfach ? 'Zur Startseite' : 'Zur Sammlung'}>
               <img src="/icons/icon.svg" alt="" className="size-8" />
               <span className="hidden sm:inline">{MARKE.name}</span>
             </a>
@@ -127,6 +133,8 @@ export default function Layout({ route, titel, zurueck, aktionen, titelImInhalt 
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-4">
+        {/* Einmalige Frage „einfach oder komplett?“ – nicht auf Vollbildseiten (Feed), dorthin führt „/“ erst nach der Antwort */}
+        {!vollbild && <Startfrage />}
         {titel && titelImInhalt && <h1 className="mb-4 hidden text-2xl font-bold md:block">{titel}</h1>}
         {children}
       </main>

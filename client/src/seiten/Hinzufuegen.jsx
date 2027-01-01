@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ARTIKELTYPEN } from '../../../shared/konstanten.js';
 import { api } from '../api.js';
 import { navigiere } from '../router.js';
 import Layout from '../komponenten/Layout.jsx';
 import { useSitzung } from '../sitzung.js';
-import { useTour } from '../tour.jsx';
+import { useTour, TourAngebot } from '../tour.jsx';
 import BarcodeScanner from '../komponenten/BarcodeScanner.jsx';
 import Cover from '../komponenten/Cover.jsx';
 import Symbol from '../komponenten/Symbole.jsx';
@@ -24,6 +24,8 @@ const wieProduktnummer = (text) => {
 
 export default function Hinzufuegen({ route }) {
   const p = route.parameter;
+  const aktuell = useRef(p); // für verzögerte Aufrufe: nie mit veralteten Parametern navigieren
+  aktuell.current = p;
   const { status } = useSitzung();
   const tourAktiv = Boolean(useTour().aktiv);
   const typ = p.typ ?? 'spiel';
@@ -46,20 +48,27 @@ export default function Hinzufuegen({ route }) {
   // Titelsuche (verzögert)
   useEffect(() => {
     const text = suchtext.trim();
+    // Getipptes in die Adresse übernehmen: „Zurück“ von einem angesehenen Treffer bringt es wieder. Nur beim Tippen, sonst spränge die Seite nach oben
+    const merken = () => {
+      const jetzt = aktuell.current;
+      if (text !== (jetzt.q ?? '') && document.activeElement?.tagName === 'INPUT') navigiere('/neu', { ...jetzt, q: text }, { ersetzen: true });
+    };
     if (text.length < 2) {
       setErgebnis(null);
-      return undefined;
+      const t = setTimeout(merken, 400);
+      return () => clearTimeout(t);
     }
     // Eingetippte EAN/UPC: wie ein Scan als Barcode suchen (wird dabei gelernt) statt als Titel
     const code = gueltigerBarcode(text);
     if (code) {
       setSuchtext('');
       setErgebnis(null);
-      navigiere('/neu', { ...p, barcode: code });
+      navigiere('/neu', { ...p, q: undefined, barcode: code });
       return undefined;
     }
     const abbruch = new AbortController();
     const t = setTimeout(() => {
+      merken();
       setSucht(true);
       api.katalogSuche(text, typ, abbruch.signal)
         .then(setErgebnis)
@@ -96,21 +105,30 @@ export default function Hinzufuegen({ route }) {
   useEffect(() => {
     if (!p.barcode) {
       setBarcodeErgebnis(null);
-      return;
+      return undefined;
     }
     setBarcodeErgebnis(null);
     setBarcodeFehler(null);
-    setSuchtext('');
-    api.katalogBarcode(p.barcode).then((r) => {
-      setBarcodeErgebnis(r);
+    setSuchtext(p.q ?? '');
+    let uhr = null;
+    let beendet = false;
+    const frage = (versuche) => api.katalogBarcode(p.barcode).then((r) => {
+      if (beendet) return;
+      // Barcode-Dienst überlastet: von selbst noch einmal versuchen, suchen kann man solange trotzdem
+      const erneut = r.warten && versuche > 0;
+      setBarcodeErgebnis({ ...r, erneut });
+      if (erneut) { uhr = setTimeout(() => frage(versuche - 1), r.warten * 1000); return; }
       // Nichts Passendes zum Produktnamen gefunden: Begriff zum Nachbessern ins Suchfeld (z. B. „Edition“ streichen)
-      if (r.quelle !== 'lokal' && !r.treffer.length && r.suchbegriff && !gueltigerBarcode(r.suchbegriff)) setSuchtext(r.suchbegriff);
-    }).catch((e) => setBarcodeFehler(e.message));
+      if (r.quelle !== 'lokal' && !r.treffer.length && r.suchbegriff && !gueltigerBarcode(r.suchbegriff)) setSuchtext((alt) => alt || r.suchbegriff);
+    }).catch((e) => { if (!beendet) setBarcodeFehler(e.message); });
+    frage(3);
+    return () => { beendet = true; clearTimeout(uhr); };
   }, [p.barcode]);
 
   const waehle = (eintrag) => {
-    // Gibt es schon ein eigenes Exemplar mit diesem Barcode zum selben Spiel: dessen Ausgabe (Variante, Fassung, Region) vorauswählen
-    const vorher = p.barcode ? barcodeErgebnis?.vorhandeneArtikel?.find((a) => a.katalog_id === eintrag.id) : null;
+    // Gibt es schon ein eigenes Exemplar mit diesem Barcode zum selben Spiel: dessen Ausgabe (Variante, Fassung, Region) vorauswählen,
+    // sonst die zum Barcode gelernte (Region und Variante auch von anderen Sammlern)
+    const vorher = p.barcode ? (barcodeErgebnis?.vorhandeneArtikel?.find((a) => a.katalog_id === eintrag.id) ?? barcodeErgebnis?.ausgaben?.[eintrag.id]) : null;
     navigiere('/neu/formular', {
       katalog: eintrag.id, typ: eintrag.typ, barcode: p.barcode, konvolut: p.konvolut,
       // Plattform aus dem Barcode (z. B. „PS3“) übernehmen
@@ -160,6 +178,7 @@ export default function Hinzufuegen({ route }) {
   return (
     <Layout route={route} titel={p.scan === '1' ? 'Barcode scannen' : 'Artikel hinzufügen'}>
       <div className="mx-auto max-w-3xl space-y-4">
+        <TourAngebot tour="hinzufuegen" />
         {konvolut && (
           <p className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-akzent/50 bg-akzent/10 p-3 text-sm" role="status">
             <span>Du erfasst Artikel für das Konvolut <strong>{konvolut.name}</strong> ({konvolut.artikel.length} bisher).</span>
@@ -173,6 +192,15 @@ export default function Hinzufuegen({ route }) {
           </button>
         )}
         <Andockpunkt name="neu.scan" />
+        {/* Viele Spiele auf einmal: Kamera bleibt offen, eindeutige Treffer kommen sofort in die Sammlung */}
+        {!konvolut && (
+          <a href="#/neu/schnell" className="karte flex items-center gap-3 p-3 text-sm hover:bg-karte-hover" data-tour="neu-schnell" data-testid="neu-schnell">
+            <span className="text-2xl" aria-hidden="true">📦</span>
+            <span className="min-w-0 flex-1"><span className="block font-semibold">Ganze Sammlung scannen (Schnellerfassung)</span>
+              <span className="block text-xs text-leise">Barcode für Barcode, ohne Formular – Zustand, Fotos und Druckcode ergänzt du später.</span></span>
+            <Symbol name="weiter" className="size-5 text-leise" />
+          </a>
+        )}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Artikeltyp" data-tour="neu-typ">
           {ARTIKELTYPEN.map((t) => (
             <button
@@ -274,7 +302,7 @@ export default function Hinzufuegen({ route }) {
                   </p>
                 ) : null}
                 {barcodeErgebnis.plattform && <p className="text-sm">Plattform: <strong>{barcodeErgebnis.plattform}</strong> <span className="text-leise">(aus dem Barcode)</span></p>}
-                {barcodeErgebnis.fehler && <p className="text-sm text-gefahr">{barcodeErgebnis.fehler}</p>}
+                {barcodeErgebnis.fehler && <p className="text-sm text-gefahr">{barcodeErgebnis.fehler}{barcodeErgebnis.erneut && ' Neuer Versuch läuft gleich von selbst.'}</p>}
                 {!inlineSuche && barcodeErgebnis.treffer.length > 0 && (
                   <Trefferliste titel="Passende Einträge" eintraege={barcodeErgebnis.treffer} onWaehle={waehle} />
                 )}
@@ -282,7 +310,7 @@ export default function Hinzufuegen({ route }) {
                 {inlineSuche && (
                   <>
                     <p className="text-sm">
-                      <strong>Diesen Barcode kennen wir noch nicht.</strong>{' '}
+                      {!barcodeErgebnis.fehler && <><strong>Diesen Barcode kennen wir noch nicht.</strong>{' '}</>}
                       <span className="text-leise">Such das Spiel und wähle es aus – dann erkennen alle Sammler es beim nächsten Scan. Danke fürs Mithelfen! 🤝</span>
                     </p>
                     <label className="relative block">
@@ -357,7 +385,7 @@ export default function Hinzufuegen({ route }) {
 
       {p.scan === '1' && (
         <BarcodeScanner
-          onErkannt={(code) => navigiere('/neu', { ...p, scan: undefined, barcode: code })}
+          onErkannt={(code) => navigiere('/neu', { ...p, scan: undefined, q: undefined, barcode: code })}
           onSchliessen={() => setzeParameter({ scan: undefined })}
         />
       )}

@@ -403,7 +403,7 @@ test('Monster in my Pocket: „Serie 1 – Secret Monster“ wird mit Nr. 12 der
   const exemplar = db.prepare("INSERT INTO artikel (benutzer_id, typ, titel, katalog_id) VALUES (?, 'merch', 'Jotun Troll', ?) RETURNING id").pluck().get(benutzer, doppelt);
   // Die beiden Aufräum-Migrationen noch einmal laufen lassen (vor den letzten sechs des Kerns: Plattform, Fassung und Kameradaten am Foto,
   // vier Freistell-Migrationen, Avatar, Exemplar am Foto)
-  db.pragma(`user_version = ${db.pragma('user_version', { simple: true }) - 12}`);
+  db.pragma(`user_version = ${db.pragma('user_version', { simple: true }) - 22}`);
   db.close();
   db = oeffneDatenbank(datei);
   assert.equal(db.prepare('SELECT COUNT(*) FROM serien WHERE id = ?').pluck().get(geheim), 0, 'Unterserie entfernt');
@@ -431,7 +431,7 @@ test('Monster in my Pocket: „Serie 6b – Secret Skeleton Dinosaurs“ wird al
   const gelb = db.prepare("INSERT INTO katalog_varianten (katalog_id, bezeichnung, farbe, status) VALUES (?, 'Gelb', 'Gelb', 'freigegeben') RETURNING id").pluck().get(skelettRex);
   const benutzer = db.prepare("INSERT INTO benutzer (benutzername, passwort_hash) VALUES ('dino', 'x') RETURNING id").pluck().get();
   const exemplar = db.prepare("INSERT INTO artikel (benutzer_id, typ, titel, katalog_id, variante_id) VALUES (?, 'merch', 'T-Rex', ?, ?) RETURNING id").pluck().get(benutzer, skelettRex, gelb);
-  db.pragma(`user_version = ${db.pragma('user_version', { simple: true }) - 11}`);
+  db.pragma(`user_version = ${db.pragma('user_version', { simple: true }) - 21}`);
   db.close();
   db = oeffneDatenbank(datei);
   assert.equal(db.prepare('SELECT COUNT(*) FROM serien WHERE id = ?').pluck().get(serie6b), 0, 'Unterserie 6b entfernt');

@@ -45,7 +45,12 @@ function fehlerText(fehler) {
   return 'Die Kamera konnte nicht gestartet werden. Du kannst den Barcode auch manuell eingeben.';
 }
 
-export default function BarcodeScanner({ onErkannt, onSchliessen }) {
+/**
+ * `dauerhaft`: Kamera bleibt nach einem Treffer offen (Schnellerfassung); derselbe Code wird ein paar Sekunden lang nicht
+ * erneut gemeldet. `pausiert`: solange etwas darüber offen ist (z. B. die Auswahl Spiel/Konsole), wird nichts erkannt.
+ * `children` erscheinen unten über der manuellen Eingabe (z. B. Zähler und zuletzt Erfasstes).
+ */
+export default function BarcodeScanner({ onErkannt, onSchliessen, dauerhaft = false, pausiert = false, titel = 'Barcode scannen', children }) {
   const [fehler, setFehler] = useState(null);
   const [laedt, setLaedt] = useState(true);
   const [manuell, setManuell] = useState('');
@@ -63,6 +68,16 @@ export default function BarcodeScanner({ onErkannt, onSchliessen }) {
   };
   const erkanntRef = useRef(onErkannt);
   erkanntRef.current = onErkannt;
+  const pausiertRef = useRef(pausiert);
+  pausiertRef.current = pausiert;
+  const zuletztRef = useRef({ code: null, zeit: 0 });
+  /** Dauerbetrieb: denselben Code nicht sofort noch einmal melden (die Kamera sieht ihn ja weiter). */
+  const neuerCode = (code) => {
+    const z = zuletztRef.current;
+    if (z.code === code && Date.now() - z.zeit < 4000) return false;
+    zuletztRef.current = { code, zeit: Date.now() };
+    return true;
+  };
   const videoRef = useRef(null);
   const spurRef = useRef(null);
   // App: nativer Scanner (eigene Kameraansicht des Systems); hier bleiben nur Fehlermeldung und manuelle Eingabe
@@ -70,7 +85,7 @@ export default function BarcodeScanner({ onErkannt, onSchliessen }) {
   const [versuchNr, setVersuchNr] = useState(0);
 
   useEffect(() => {
-    if (!nativ) return undefined;
+    if (!nativ || pausiert) return undefined;
     let beendet = false;
     setFehler(null);
     nativ().then((code) => {
@@ -81,10 +96,11 @@ export default function BarcodeScanner({ onErkannt, onSchliessen }) {
         return;
       }
       erkanntRef.current(code);
+      if (dauerhaft) setVersuchNr((n) => n + 1);
     }).catch((e) => { if (!beendet) setFehler(e.message); });
     setLaedt(false);
     return () => { beendet = true; };
-  }, [versuchNr]);
+  }, [versuchNr, pausiert]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (nativ) return undefined;
@@ -130,8 +146,10 @@ export default function BarcodeScanner({ onErkannt, onSchliessen }) {
               leinwand.width = Math.round(sb * faktor);
               leinwand.height = Math.round(sh * faktor);
               zeichnen.drawImage(video, (vb - sb) / 2, (vh - sh) / 2, sb, sh, 0, 0, leinwand.width, leinwand.height);
-              const code = await lies(zeichnen.getImageData(0, 0, leinwand.width, leinwand.height));
-              if (code && !beendet) {
+              const code = pausiertRef.current ? null : await lies(zeichnen.getImageData(0, 0, leinwand.width, leinwand.height));
+              if (code && !beendet && dauerhaft) {
+                if (neuerCode(code)) { navigator.vibrate?.(80); erkanntRef.current(code); }
+              } else if (code && !beendet) {
                 beendet = true;
                 navigator.vibrate?.(80);
                 erkanntRef.current(code);
@@ -168,13 +186,13 @@ export default function BarcodeScanner({ onErkannt, onSchliessen }) {
   function absenden(e) {
     e.preventDefault();
     const code = manuell.replace(/\D/g, '');
-    if (code.length >= 8) onErkannt(code);
+    if (code.length >= 8) { onErkannt(code); if (dauerhaft) setManuell(''); }
   }
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black/90 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Barcode scannen">
       <div className="flex items-center justify-between p-4 text-white" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
-        <h2 className="text-lg font-bold">Barcode scannen</h2>
+        <h2 className="text-lg font-bold">{titel}</h2>
         <button type="button" onClick={onSchliessen} className="rounded-full p-2 hover:bg-white/10" aria-label="Scanner schließen">
           <Symbol name="schliessen" className="size-6" />
         </button>
@@ -225,6 +243,7 @@ export default function BarcodeScanner({ onErkannt, onSchliessen }) {
         </>)}
       </div>
 
+      {children && <div className="mx-auto w-full max-w-lg px-4">{children}</div>}
       <form onSubmit={absenden} className="unten-sicher mx-auto flex w-full max-w-lg gap-2 p-4">
         <input
           value={manuell}

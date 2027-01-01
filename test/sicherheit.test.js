@@ -3,6 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
+import zlib from 'node:zlib';
+import { setTimeout as warte } from 'node:timers/promises';
 import sharp from 'sharp';
 import { starteTestServer } from './hilfen.js';
 import { istInterneAdresse } from '../server/services/netz.js';
@@ -175,6 +178,32 @@ test('JSON-Import prüft eigene Katalogeinträge wie beim Anlegen', async () => 
     assert.equal(eigene.length, 1, 'ungültiger Eintrag übersprungen');
     assert.equal(eigene[0].cover_url, null, 'nur http(s)-Bildadressen');
     assert.deepEqual(JSON.parse(eigene[0].plattformen), ['SNES']);
+  } finally {
+    await server.stoppe();
+  }
+});
+
+test('Komprimierte Anfragen: gültige werden gelesen, angehängte Bytes beenden den Server nicht', async () => {
+  const server = await starteTestServer();
+  try {
+    await server.registriere('anna');
+    const gepackt = zlib.gzipSync(JSON.stringify({ benutzername: 'anna', passwort: PASSWORT }));
+    const kopf = { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' };
+    const gueltig = await fetch(`${server.basis}/api/auth/anmelden`, { method: 'POST', headers: kopf, body: gepackt });
+    assert.equal(gueltig.status, 200, await gueltig.text());
+
+    // Getrennt gesendet, damit der Rest erst nach dem Entpacken ankommt (GHSA-27r3-jxmh-p828). Ein nicht
+    // abgefangener Fehler lässt diesen Test scheitern.
+    const teile = [gepackt, Buffer.alloc(200), Buffer.alloc(200, 0x41)];
+    const leitung = net.connect(new URL(server.basis).port, '127.0.0.1');
+    let antwort = '';
+    leitung.on('data', (d) => { antwort += d; }).on('error', () => {});
+    leitung.write(`POST /api/auth/anmelden HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: ${teile.reduce((n, t) => n + t.length, 0)}\r\n\r\n`);
+    for (const teil of teile) { leitung.write(teil); await warte(100); }
+    for (let i = 0; i < 50 && !antwort; i += 1) await warte(100);
+    leitung.destroy();
+    assert.match(antwort, /^HTTP\/1\.1 200 /);
+    assert.equal((await fetch(`${server.basis}/api/health`)).status, 200);
   } finally {
     await server.stoppe();
   }

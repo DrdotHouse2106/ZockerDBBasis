@@ -21,7 +21,7 @@ export function zentraleRouter({ db, zentrale, katalog, sync, vorschlaege }) {
   // Sammlerzahlen bei zockerdb.de und Link zur öffentlichen Seite
   router.get('/katalog/:id/zentral', async (req, res) => {
     const e = katalog.holeSichtbar(req.params.id, req.benutzer);
-    if (!e || e.quelle !== 'zockerdb' || !zentrale.aktiv) return res.json(null);
+    if (!e || e.quelle !== 'zockerdb' || !zentrale.aktiv || req.benutzer.demo) return res.json(null);
     res.json(await zentrale.statistik(Number(e.externe_id)).catch(() => null));
   });
 

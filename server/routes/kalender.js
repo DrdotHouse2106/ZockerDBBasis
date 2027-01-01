@@ -57,12 +57,12 @@ export function kalenderRouter({ db, plattformen, zentrale, katalog, erweiterung
   }
 
   /** Alle Termine im Zeitraum (ungefiltert) und woher sie stammen. */
-  async function termine(von, bis) {
+  async function termine(von, bis, benutzer) {
     for (const quelle of erweiterungen.alle('kalender.termine')) {
       const liste = await quelle({ von, bis });
       if (liste) return { liste, quelle: 'modul' };
     }
-    if (zentrale?.aktiv) return { liste: await vonZentrale(von, bis), quelle: 'zentrale' };
+    if (zentrale?.aktiv && !benutzer.demo) return { liste: await vonZentrale(von, bis), quelle: 'zentrale' };
     return { liste: [], quelle: null };
   }
 
@@ -72,7 +72,7 @@ export function kalenderRouter({ db, plattformen, zentrale, katalog, erweiterung
     const { von, bis } = zeitraum(req.query);
     let ergebnis;
     try {
-      ergebnis = await termine(von, bis);
+      ergebnis = await termine(von, bis, req.benutzer);
     } catch (e) {
       return res.json({ von, bis, termine: [], quelle: null, fehler: e.status ? e.message : 'zockerdb.de ist gerade nicht erreichbar – bitte später erneut versuchen.' });
     }

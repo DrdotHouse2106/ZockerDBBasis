@@ -22,7 +22,7 @@ export default function Cover({ url, typ = 'spiel', alt = '', className = '', ba
           loading="lazy"
           decoding="async"
           onError={() => setFehler(true)}
-          className={`size-full ${typ === 'spiel' ? 'object-cover' : 'object-contain p-2'}`}
+          className={`size-full ${typ === 'spiel' ? 'object-cover' : 'object-contain p-[6%]'}`}
         />
       ) : (
         <Symbol name={typ} className="size-1/3 text-leise/50" />

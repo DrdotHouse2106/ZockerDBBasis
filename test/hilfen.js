@@ -20,6 +20,7 @@ export async function starteTestServer({ env = {}, fetchFn, kiAnbieterFn, mailFn
     UPDATE_CHECK_REPO: 'aus', // keine Update-Prüfung bei GitHub
     MARKET_PHOTO_THRESHOLD: '0', // Foto-Pflicht der Börse nur im eigenen Test (boerse-sicherheit.test.js)
     NONCOMMERCIAL: 'false', // Pakete, Zahlungen und Händler testen; der nicht-kommerzielle Betrieb hat einen eigenen Test
+    MARKET_PACKAGES_ENABLED: 'ja', MARKET_API_ENABLED: 'ja', STORAGE_PACKAGES_ENABLED: 'ja', // im Betrieb vorerst aus
     ...env,
   });
   if (kiAnbieterFn) konfiguration.kiAnbieterFn = kiAnbieterFn;
@@ -64,5 +65,5 @@ export async function starteTestServer({ env = {}, fetchFn, kiAnbieterFn, mailFn
     db.close();
     fs.rmSync(uploadVerzeichnis, { recursive: true, force: true });
   };
-  return { client, registriere, stoppe, db, kontext, basis };
+  return { client, registriere, stoppe, db, kontext, basis, app };
 }

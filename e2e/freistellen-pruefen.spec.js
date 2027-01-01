@@ -29,7 +29,7 @@ test('Freistellungen prüfen: vergleichen, übernehmen, dann nichts mehr zu tun'
   await karte.getByRole('link', { name: 'Freigestellt groß ansehen' }).click();
   const ansicht = page.getByRole('dialog', { name: 'Bildansicht' });
   await expect(ansicht.getByRole('img', { name: 'Freigestellt' })).toBeVisible();
-  await ansicht.getByRole('button', { name: 'Vorheriges Bild' }).click();
+  await ansicht.getByRole('button', { name: 'Nächstes Bild' }).click();
   await expect(ansicht.getByRole('img', { name: 'Original' })).toBeVisible();
   await ansicht.getByRole('button', { name: 'Schließen' }).click();
   await expect(ansicht).toHaveCount(0);

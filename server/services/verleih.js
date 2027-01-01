@@ -1,6 +1,7 @@
 // Leihliste: Exemplare verleihen – an einen Namen (Freitext) oder an einen ZockerDB-Benutzer, der die Leihe bestätigt oder ablehnt
 // und sie unter „Ausgeliehen von anderen“ sieht (nur Titel, Plattform und Verleiher, keine Preise). Verliehene Exemplare bleiben
 // im Besitz und damit im Sammlungswert. Nach dem geplanten Rückgabetag erinnert die App den Verleiher (wöchentlich wiederholt).
+import { exemplarCoverSql } from './cover.js';
 import { ValidierungsFehler, leerZuNull } from './validierung.js';
 import { KontoFehler } from './konten.js';
 import { erstelleDrossel } from './drossel.js';
@@ -75,13 +76,13 @@ export function erstelleVerleihDienst(db, { benachrichtigungen }) {
   }
 
   function uebersicht(benutzerId) {
-    const verliehen = db.prepare(`SELECT v.*, a.titel, a.plattform, a.typ, a.bild_datei, a.cover_url, k.cover_url AS katalog_cover_url,
+    const verliehen = db.prepare(`SELECT v.*, a.titel, a.plattform, a.typ, a.bild_datei, a.cover_url, ${exemplarCoverSql('a', 'k')} AS katalog_cover_url,
         v.rueckgabe_geplant IS NOT NULL AND v.rueckgabe_geplant < date('now') AND v.zurueck_am IS NULL AS ueberfaellig
       FROM verleihungen v JOIN artikel a ON a.id = v.artikel_id LEFT JOIN katalog k ON k.id = a.katalog_id
       WHERE v.verleiher_id = ? ORDER BY v.zurueck_am IS NOT NULL, v.seit DESC, v.id DESC LIMIT 300`).all(benutzerId);
     // Ausgeliehen von anderen: nur Titel, Plattform, Cover und Verleiher – keine Preise oder privaten Angaben
     const geliehen = db.prepare(`SELECT v.id, v.seit, v.rueckgabe_geplant, v.bestaetigung, a.titel, a.plattform, a.typ,
-        k.cover_url AS katalog_cover_url, COALESCE(b.anzeigename, b.benutzername) AS verleiher
+        CASE WHEN k.id IS NOT NULL THEN ${exemplarCoverSql('a', 'k')} END AS katalog_cover_url, COALESCE(b.anzeigename, b.benutzername) AS verleiher
       FROM verleihungen v JOIN artikel a ON a.id = v.artikel_id LEFT JOIN katalog k ON k.id = a.katalog_id AND k.status = 'freigegeben'
       JOIN benutzer b ON b.id = v.verleiher_id
       WHERE v.an_benutzer_id = ? AND v.zurueck_am IS NULL AND COALESCE(v.bestaetigung, '') <> 'abgelehnt' ORDER BY v.seit DESC`).all(benutzerId);

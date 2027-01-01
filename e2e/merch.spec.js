@@ -39,3 +39,17 @@ test('Funko Pop anlegen', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Funko Pop Link (E2E)' })).toBeVisible();
   expect(fehler).toEqual([]);
 });
+
+test('Steelbook: Titel aus Kategorie und Spiel vorschlagen', async ({ page }) => {
+  await anmelden(page, 'admin');
+  await page.request.post('/api/katalog', { data: { typ: 'spiel', titel: 'Titelvorschlag-Spiel (E2E)', plattformen: ['PlayStation 4'], veroeffentlichen: true } });
+  await page.goto('/?app=1#/neu/formular?typ=merch');
+  await page.getByLabel('Titel').first().fill('titelvorschlag steelbook');
+  await page.getByLabel('Kategorie').selectOption('steelbook');
+  await expect(page.getByLabel('Zustand Steelbook')).toBeVisible();
+  await page.getByPlaceholder(/Spiel suchen/).fill('Titelvorschlag-Spiel');
+  await page.getByRole('option', { name: /Titelvorschlag-Spiel \(E2E\)/ }).click();
+  await page.getByTestId('titel-vorschlag').click();
+  await expect(page.getByLabel('Titel').first()).toHaveValue('Titelvorschlag-Spiel (E2E) (Steelbook)');
+  await expect(page.getByTestId('titel-vorschlag')).toHaveCount(0);
+});

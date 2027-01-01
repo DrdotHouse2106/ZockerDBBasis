@@ -52,6 +52,7 @@ export function oeffentlichesProfil(b) {
     ausgeblendete_felder: leseAusgeblendeteFelder(b.ausgeblendete_felder),
     erstellt_am: b.erstellt_am,
     letzte_anmeldung: b.letzte_anmeldung,
+    ...(b.demo ? { demo: true } : {}),
   };
 }
 

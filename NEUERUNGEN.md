@@ -11,6 +11,155 @@ Sammler sehen neue Einträge nach einem Update unter „Neu seit deinem letzten 
 oder die Moderation, direkt unter die Überschrift „<!-- für: admin -->“ bzw. „<!-- für: moderation -->“ schreiben.
 -->
 
+## 01.01.2027 – Sicherheitsupdate
+<!-- für: admin -->
+
+- Eine präparierte Anfrage konnte den Server ohne Anmeldung zum Absturz bringen. Das ist behoben, bitte zeitnah aktualisieren.
+- Die Bausteine für Foto-Uploads und E-Mail-Versand sind auf dem neuesten sicheren Stand.
+
+## 24.12.2026 – Ladezeiten: Hänger mit Uhrzeit
+<!-- für: admin -->
+
+- Der Ladezeiten-Bericht nennt jetzt auch, wann der ganze Server länger als eine Sekunde hing und wie lange.
+
+## 23.12.2026 – Suchtext bleibt beim Zurückgehen stehen
+
+- Tippst du unter „Hinzufügen“ einen Titel ein, siehst dir einen Treffer an und gehst zurück, steht dein Text samt Treffern noch da.
+  Das gilt auch nach einem Scan, dessen Barcode unbekannt war.
+
+## 23.12.2026 – Barcode-Scan: überlasteter Dienst statt „kennen wir nicht“
+
+- Wer viele Spiele schnell hintereinander scannt, stößt an die Grenze der Barcode-Datenbank. Bisher stand dann „Diesen Barcode
+  kennen wir noch nicht“. Jetzt sagt ZockerDB, was los ist, und versucht es nach kurzer Pause von selbst noch einmal.
+- Händlerkürzel wie „Xb-one“, „XSRX“ und „Ultimate Ed.“ werden verstanden, das Spiel wird dann gleich gefunden.
+- In der Schnellerfassung landen Barcodes, die der Dienst gerade nicht beantwortet, unter „Für später“, du kannst direkt weiter scannen.
+
+## 22.12.2026 – Fotos ziehen beim Wechsel des Katalogeintrags mit um
+
+- „Anderen Katalogeintrag wählen“ ließ die Fotos des Exemplars beim alten Eintrag zurück. Jetzt ziehen sie mit um, auch beim
+  Ändern im Formular und beim automatischen Zuordnen. Freigegebene Fotos prüft die Moderation am neuen Eintrag noch einmal.
+- Bereits zurückgebliebene Fotos werden mit dem Update nachgezogen.
+
+## 22.12.2026 – Fassung gilt auch für die Fotos des Exemplars
+
+- Wer die Fassung (z. B. „Day One Edition“) erst nach den Fotos eintrug, sah in der Foto-Checkliste „gesucht“, obwohl die Fotos
+  da waren. Jetzt übernehmen die Fotos die Fassung des Exemplars, auch bei vorhandenen Fotos. Bereits freigegebene Fotos prüft
+  die Moderation nach der Änderung noch einmal.
+
+## 22.12.2026 – Katalogeintrag wählen: Plattformen sichtbar
+
+- „Anderen Katalogeintrag wählen“ zeigt zu jedem Treffer die Plattformen. So lassen sich gleichnamige Einträge unterscheiden,
+  zum Beispiel „Harry Potter und der Feuerkelch“ für Game Boy Advance und für GameCube.
+
+## 22.12.2026 – Ladezeiten: auch mittelschnelle Anfragen
+<!-- für: admin -->
+
+- Der Ladezeiten-Bericht listet einzelne Anfragen jetzt schon ab 0,3 statt 1 Sekunde auf.
+
+## 21.12.2026 – Titelbild: saubere Cover vor Handyfotos
+
+- Das Titelbild eines Exemplars und das Cover auf der Katalogseite wählen jetzt in dieser Reihenfolge: Cover-Scan der Region
+  (bei Konsolen und Zubehör das Gerätefoto), Katalog-Cover genau dieser Region, Foto „Verpackung vorne“ der Region,
+  europäisches Cover, allgemeines Katalogbild. Bisher ging ein Handyfoto der Hülle einem sauberen Cover vor.
+- Ein selbst gewähltes Titelbild am Exemplar hat weiterhin immer Vorrang.
+
+## 21.12.2026 – Titelbild in der geteilten Sammlung
+
+- Die per Link geteilte Sammlung zeigt bei Figuren und Merch ohne Katalog-Cover jetzt das freigegebene Foto statt eines Platzhalters.
+
+## 21.12.2026 – Barcode merkt sich Region, Variante und Fassung
+
+- Wer einen Barcode scannt, bekommt jetzt auch die passende Ausgabe vorgeschlagen: Region und Variante so, wie sie
+  Sammler zu diesem Barcode am häufigsten eingetragen haben, die Fassung (z. B. „Platinum“) aus deinem eigenen letzten
+  Exemplar. Ändert man sie im Exemplar, lernt der Barcode mit. Vor dem Speichern lässt sich alles anpassen.
+
+## 21.12.2026 – Ladezeiten messen
+<!-- für: admin -->
+
+- Neu in der Administration: „Ladezeiten“. Der Server misst, wie lange Anfragen dauern, und „Bericht herunterladen“ liefert
+  je Bereich Anzahl, Mittel und die langsamsten 5 %, dazu einzelne Anfragen über 1 Sekunde und abgebrochene Ladevorgänge
+  (Web oder App). Ohne Namen, Inhalte oder Suchbegriffe; ein Update oder „Neu starten“ beginnt eine frische Messung.
+
+## 21.12.2026 – Zweiter Barcode am Exemplar
+
+- Manche Hüllen tragen zwei Strichcodes, z. B. einen Aufkleber über dem aufgedruckten. Ist der erste Barcode eingetragen,
+  erscheint im Formular das Feld „Zweiter Barcode (z. B. Aufkleber)“, ebenfalls mit Scan-Knopf.
+- Ein Scan findet Spiel und eigenes Exemplar über beide Codes, die Suche in der Sammlung ebenso.
+
+## 20.12.2026 – Datenqualität für die ganze Sammlung
+<!-- für: admin -->
+
+- Der Bericht „Datenqualität“ in der Administration prüft jetzt auch Konsolen, Zubehör und Merch (ohne Katalogeintrag, Plattform oder Region, falsche Art, Merch mit Region), Fotos mit anderer Region als ihr Exemplar sowie Plattformen ohne Konsolen-Eintrag und abgeschnittene Kurznamen.
+- Von der Moderation freigegebene eigene Katalogeinträge (z. B. Figuren einer Serie, seltene Konsolen) gelten dort nicht mehr als „ohne offiziellen Katalogeintrag“.
+
+## 20.12.2026 – Neue Plattformen als Konsole, Region an Fotos
+
+- Wird eine vorgeschlagene oder von der Moderation angelegte Plattform aufgenommen, lässt sich das Gerät selbst sofort unter „Hinzufügen → Konsole“ finden.
+- Nimmt die Moderation einen Vorschlag ohne eigenes Kürzel an, bekommt die Plattform ihren Namen ohne Klammerzusatz als Kurzname (z. B. „Radofin 3011“); bereits abgeschnittene Kurznamen werden beim Update so korrigiert.
+- Änderst du die Region eines Exemplars, ziehen seine Fotos mit (von Hand anders gesetzte bleiben). Fotos, die bei einer früheren Änderung auf der alten Region stehen geblieben sind, werden beim Update einmal angeglichen.
+- Gibt es nur Cover aus anderen Regionen (z. B. nur in Frankreich erschienen), zeigt die Katalogseite eines davon statt keinem.
+- Konsolen und Zubehör zeigen im Katalog das Foto des Geräts statt des Kartons als Titelbild (sobald eines freigegeben ist).
+
+## 18.12.2026 – Fotovorschlag für Merch-Beilagen
+- Konvolute: Je Titel „Anteil … · Wert … +/−“, darüber Gewinn bzw. Verlust fürs ganze Konvolut (nur über die Artikel mit Wert gerechnet); in der Liste steht er unter dem Preis. Lange Titel werden zweizeilig statt abgeschnitten, die Bilder sind größer
+- Fotos von Merch, Figuren und Konsolen füllen kleine Vorschaubilder besser aus (Rand im Verhältnis statt fest)
+- Wert der Sammlung, Verleih und „Merch zu diesem Spiel“ zeigen dieselben Bilder wie die Sammlung (auch freigegebene eigene Fotos)
+- Konvolute: Die Artikelliste zeigt dieselben Bilder wie die Sammlung (auch freigegebene eigene Fotos, z. B. bei Steelbooks)
+- Die Frage „Es fehlt noch ein Foto“ nach dem Hinzufügen erscheint oben statt unten – sie wird nicht mehr von der Bestätigung „… wurde hinzugefügt“ verdeckt; bei Merch heißt es „Zu diesem Artikel“
+- Freistellungen prüfen: Die freigestellte Version wird groß gezeigt (Kanten gut zu prüfen), das Original klein darunter; auch unter „Übernommen“ sind die Bilder größer
+- Foto hochladen: Die Auswahl „Mit der Community teilen / öffentlich / Namen nennen“ wird vom letzten Foto übernommen und steht danach eingeklappt als eine Zeile da („Sichtbarkeit: Community · öffentlich – ändern“)
+- Einheitliche Titel für Merch: Bei Steelbooks und Soundtracks mit „Gehört zu“-Spiel schlägt das Formular den Titel vor („Far Cry Primal (Steelbook)“, „Wanted: Dead – Original Soundtrack“)
+- Merch der Kategorie „Steelbooks & Verpackungen“: Die Zustandsfelder heißen „Zustand Steelbook“ und „Zustand Folie / Umverpackung“ statt „Figur / Artikel“ und „Box, Blister“
+- Steelbooks: Die Foto-Checkliste fragt nur noch nach vorne und hinten (das Steelbook ist selbst die Verpackung) statt zusätzlich nach „Figur / Artikel“
+- Merch zeigt in der Sammlung die Verpackung („OVP ungeöffnet“, „OVP geöffnet“, „Lose“) statt „CIB“
+- Neuer Knopf „Als Titelbild verwenden“ an jedem eigenen Foto eines Exemplars – z. B. die Disc statt der Verpackung als Bild in der Sammlung
+- Hat ein Merch-Artikel Beilagen (z. B. Trackliste, Karten, Magnet oder Anleitung), schlägt die Foto-Checkliste ein Foto „Beilagen“ vor – alles zusammen auf einem Bild
+- Merch hat keine Region mehr: Bisher wurde versehentlich die Voreinstellung (z. B. PAL-DE) gespeichert und am Artikel und an den Fotos angezeigt – das wird beim Update auch bei bestehenden Artikeln entfernt
+
+## 17.12.2026 – Konvolute abschließen, Merch-Kategorie Steelbooks
+- Konvolute haben eine optionale „Anzahl Teile“; sind alle erfasst, schlägt die Seite „Abschließen“ vor
+- Abgeschlossene Konvolute stehen eingeklappt unter „Abgeschlossen“ und nicht mehr in der Auswahl beim Eintragen – „Wieder öffnen“ macht das rückgängig, Preise und Anteile bleiben
+- Neue Merch-Kategorie „Steelbooks & Verpackungen“ für Steelbooks ohne Spiel, leere Sammlerboxen und Schuber
+
+## 17.12.2026 – Smart Delivery, Soundtracks und Merch-Fotos
+- Gibt es ein Spiel für Xbox One und Xbox Series X|S (bzw. PS4 und PS5), erklärt ein Hinweis unter der Plattform, welche man wählt, wenn die Disc auf beiden läuft
+- Merch hat neue Beilagen: „Booklet / Trackliste“ und „Pins, Magnete, Sticker & weitere Extras“ – z. B. für Soundtracks im Steelbook
+- Die Fotoart „Figur“ heißt jetzt „Figur / Artikel“ und passt so auch für Soundtracks, Bücher oder Kleidung
+- Fehler behoben: Wer auf der Seite eines Spiels etwas hinzufügt und dann auf „Merch“ umstellt (z. B. einen Soundtrack), bekommt einen eigenen Merch-Eintrag mit dem Spiel als „Gehört zu“ – Fotos landen nicht mehr als Cover beim Spiel
+
+## 11.12.2026 – Hinweise beim Eintragen, Tour-Beispiel ohne Reste
+- Beim Eintragen eines Spiels ohne Plattform oder ohne Region weist ein kurzer Hinweis darauf hin, dass dann Wert, Preise und das passende Cover fehlen – speichern geht trotzdem
+- Das Beispielspiel aus der Tour hinterlässt nach dem Löschen keinen leeren eigenen Katalogeintrag mehr; übrig gebliebene werden beim Update aufgeräumt
+
+## 11.12.2026 – Datenqualität: Region
+<!-- für: admin -->
+- Der Bericht zur Datenqualität der Spiele prüft jetzt auch die Region: Spiele ohne Region, Region passt nicht zu den Erscheinungsregionen im Katalog und Zusätze wie „US Version“ im Titel
+
+## 11.12.2026 – Bericht zur Datenqualität der Spiele
+<!-- für: admin -->
+- In der Administration (Übersicht) lädt „Bericht herunterladen“ eine Auswertung, ob Spiele richtig angelegt wurden: ohne offiziellen Katalogeintrag oder Plattform, Plattform passt nicht zum Katalog, Plattform oder Fassung („Platinum“, „PAL“) im Titel, doppelte eigene Katalogeinträge und Barcodes an verschiedenen Spielen. Der Bericht enthält keine Namen oder E-Mail-Adressen.
+
+## 27.11.2026 – Fotos vor dem Hochladen drehen
+- Beim Hochladen und Zuschneiden eines Fotos lässt es sich mit ↺ und ↻ in 90°-Schritten drehen – praktisch, wenn ein Handyfoto quer liegt.
+
+## 23.11.2026 – Schnellerfassung: ganze Sammlung scannen
+- Neu unter **Hinzufügen → „Ganze Sammlung scannen (Schnellerfassung)“**: Die Kamera bleibt offen, du scannst Barcode für Barcode. Eindeutige Treffer landen sofort in deiner Sammlung – ohne Formular
+- Ist ein Barcode nicht eindeutig oder unbekannt, wählst du kurz Spiel und Konsole (oder suchst den Titel) – dann geht es direkt mit dem nächsten Scan weiter. „Später“ merkt sich den Barcode zum Zuordnen am Ende
+- „Letzten rückgängig“ und „+1“ für ein zweites Exemplar; danach vervollständigst du Zustand, Fotos, Druckcode und Region in Ruhe (Sammlung → Filter „Zustand fehlt“)
+
+## 23.11.2026 – Einfacher Modus und kurze Einführungen
+- **Einfacher Modus:** nur deine Sammlung – mit Katalog, Statistik und Wert, aber ohne Zusatzfunktionen wie Community, Feed, Erfolge und Kalender. Einmal gefragt wird oben auf der Sammlung („Wie möchtest du ZockerDB nutzen?“), umschalten jederzeit unter Konto → Ansicht & Eintragen. Deine Daten bleiben in beiden Fällen erhalten
+- **Kurze Einführungen statt einer langen Tour:** Beim ersten Besuch einer Seite gibt es eine kurze Einführung mit wenigen Schritten – z. B. zur Sammlung, zum Hinzufügen und Scannen, zu einem Eintrag, zum Katalog, zur Werkstatt oder zum Wert. „Nein danke“ blendet sie für diese Seite aus, „Keine Einführungen mehr“ für alle; alle Touren bleiben unter Mehr → Hilfe & Touren
+
+## 22.11.2026 – Werkstatt: Defekte, fehlende Teile und Reparaturen
+- Mit eingeschaltetem **„Zustand & Wartung“** (Konto → Zusätzliche Felder) gibt es am Exemplar neben „+ Eintrag“ den Knopf **„⚠️ Defekt“**: kurz beschreiben, was kaputt ist (z. B. „Laser liest keine CDs“), optional das passende Ersatzteil
+- **„✓ Behoben“** macht aus dem Defekt einen normalen Eintrag im Wartungsverlauf (Reparatur, Laufwerk/Laser, Recap …) mit Datum und dem, was du gemacht hast
+- Neu unter **Mehr → Werkstatt**: alle offenen Defekte, Konsolen mit fehlendem Netzteil, Kabel oder Controller (laut Beilagen-Checkliste) und die zuletzt erledigten Arbeiten
+
+## 18.11.2026 – PAL-Führer und begleitetes Hinzufügen
+- Neu am Feld „Region“: **🧭 Region herausfinden (PAL-Führer)**. Ein paar Fragen – bei Spielen nach Alterskennzeichen (USK, PEGI, ESRB …) und Sprache der Rückseite, bei Konsolen und Zubehör nach dem Netzstecker – führen zur passenden Fassung (PAL-DE, PAL-UK, PAL-FR, Benelux, NTSC-U …), mit Begründung und „Übernehmen“
+- Neu unter **Konto → Eintragen: Begleitetes Hinzufügen**. Neue Einträge kommen dann Schritt für Schritt – immer nur ein Feld, mit Erklärung, was hinein gehört und wie du es herausfindest, samt Fortschrittsbalken. „Alle Felder auf einmal zeigen“ wechselt jederzeit zur gewohnten Liste; fehlt beim Speichern etwas, springt der Begleiter direkt dorthin
+
 ## 18.11.2026 – Sammlung leeren
 - Neu unter **Konto → Sammlung leeren**: löscht mit Passwort-Bestätigung alle Einträge deiner Sammlung (auch Verkauftes, Abgegebenes und Verliehenes) samt Konvoluten, um bei null anzufangen
 - Konto, Einstellungen, Wunschliste, Freunde und Fotos bleiben erhalten; vorher lässt sich direkt ein JSON-Export herunterladen, der sich wieder importieren lässt

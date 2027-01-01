@@ -252,8 +252,8 @@ export default function ArtikelDetail({ route, id, sammlerName, fremdLaden, zuru
     ['Plattform', artikel.plattform],
     ['Region', merch ? null : beschriftung(REGIONEN, artikel.region)],
     ['Sprache', artikel.typ === 'spiel' ? deutschKurz(artikel.katalog_sprachen) : null],
-    [artikel.zustand_ovp ? zustandBeschriftung(artikel.typ).traeger : 'Zustand', merch ? null : beschriftung(ZUSTAENDE, artikel.zustand)],
-    [zustandBeschriftung(artikel.typ).ovp, artikel.zustand_ovp ? beschriftung(ZUSTAENDE, artikel.zustand_ovp) : null],
+    [artikel.zustand_ovp ? zustandBeschriftung(artikel.typ, artikel.merch_kategorie).traeger : 'Zustand', merch ? null : beschriftung(ZUSTAENDE, artikel.zustand)],
+    [zustandBeschriftung(artikel.typ, artikel.merch_kategorie).ovp, artikel.zustand_ovp ? beschriftung(ZUSTAENDE, artikel.zustand_ovp) : null],
     ['Zustand Inlay', [artikel.zustand_inlay && beschriftung(ZUSTAENDE, artikel.zustand_inlay),
       ...String(artikel.inlay_maengel ?? '').split(',').filter(Boolean).map((m) => INLAY_MAENGEL.find((x) => x.value === m)?.label ?? m)]
       .filter(Boolean).join(' · ') || null],
@@ -269,6 +269,7 @@ export default function ArtikelDetail({ route, id, sammlerName, fremdLaden, zuru
     ['Lagerort', eigener && lagerortText(artikel)
       ? <a className="underline" href={`#/sammlung?lagerort_ort=${encodeURIComponent(artikel.lagerort_ort)}${artikel.lagerort_regal ? `&lagerort_regal=${encodeURIComponent(artikel.lagerort_regal)}` : ''}`}>{lagerortText(artikel)}</a> : null],
     ['Barcode', artikel.barcode],
+    ['Zweiter Barcode', artikel.barcode2],
     ['Anzahl', artikel.anzahl > 1 ? `${artikel.anzahl} Stück` : null],
     ['Herkunft', beschriftung(HERKUNFT, artikel.herkunft)],
     ['Konvolut', artikel.konvolut_id ? <a href={`#/konvolut/${artikel.konvolut_id}`} className="underline">{artikel.konvolut_name}</a> : null],
@@ -323,7 +324,7 @@ export default function ArtikelDetail({ route, id, sammlerName, fremdLaden, zuru
               </p>
             )}
             <h2 className="text-2xl font-bold">{artikel.titel}</h2>
-            {Boolean(artikel.privat) && (
+            {Boolean(artikel.privat) && !benutzer?.demo && (
               <p className="flex items-center gap-1 text-sm text-leise"><Symbol name="schloss" className="size-4" />Privat – nur für dich sichtbar</p>
             )}
             <div className="flex flex-wrap items-center gap-1.5 text-sm">
@@ -435,7 +436,8 @@ export default function ArtikelDetail({ route, id, sammlerName, fremdLaden, zuru
               nurVerpackung={artikel.bestand === 'verpackung' || artikel.vollstaendigkeit === 'nur_ovp'}
               neu={eigener && route.parameter?.neu === '1'}
               versiegelt={artikel.zustand === 'neu_ovp'} beilagen={artikel.beilagen} mitVerpackung={artikel.vollstaendigkeit === 'cib'} merchKategorie={artikel.merch_kategorie ?? artikel.serie_merch_kategorie ?? null}
-              onKatalogVerknuepft={() => laden()} />
+              onKatalogVerknuepft={() => laden()}
+              onTitelbild={eigener ? async (f) => { try { setArtikel(await api.bildAusFoto(id, f.id)); zeigeHinweis('Als Titelbild übernommen.'); } catch (e) { zeigeHinweis(e.message, 'fehler'); } } : null} />
           )}
 
           {eigener && benutzer?.funktionen?.wartung && artikel.bestand !== 'digital' && <Wartung artikel={artikel} />}

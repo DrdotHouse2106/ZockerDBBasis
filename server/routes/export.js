@@ -23,6 +23,7 @@ const CSV_SPALTEN = [
   ['seriennummer_ovp', 'Seriennummer OVP'],
   ['lagerort', 'Lagerort'],
   ['barcode', 'Barcode'],
+  ['barcode2', 'Zweiter Barcode'],
   ['anzahl', 'Anzahl'],
   ['kaufpreis', 'Kaufpreis (EUR)', (w) => (w == null ? '' : w.toFixed(2).replace('.', ','))],
   ['kaufdatum', 'Kaufdatum', (w) => (w ? w.split('-').reverse().join('.') : '')],
@@ -140,7 +141,7 @@ export function exportRouter({ db, plattformen, erweiterungen }) {
       'farbe', 'edition', 'modellnummer', 'seriennummer', 'notizen', 'kaufpreis', 'kaufdatum', 'anzahl', 'marktwert', 'plattform_id',
       'herkunft', 'konvolut_id', 'kaufpreis_anteilig', 'bestand', 'abgang_am', 'verkaufspreis', 'digital_quelle', 'spielstatus', 'durchgespielt_am', 'spielzeit_minuten',
       'lagerort_ort', 'lagerort_regal', 'lagerort_fach', 'beilagen', 'seriennummer_ovp', 'privat', 'importiert_aus', 'zustand_ovp',
-      'neupreis', 'erstkauf_datum', 'erstkauf_quelle', 'kauf_quelle', 'beilagen_notiz', 'drucknummer', 'zustand_inlay', 'inlay_maengel', 'merch_kategorie', 'spiel_katalog_id'];
+      'neupreis', 'erstkauf_datum', 'erstkauf_quelle', 'kauf_quelle', 'beilagen_notiz', 'drucknummer', 'zustand_inlay', 'inlay_maengel', 'merch_kategorie', 'spiel_katalog_id', 'barcode2'];
     const einfuegen = db.prepare(`INSERT INTO artikel (${felder.join(', ')}) VALUES (${felder.map((f) => `@${f}`).join(', ')}) RETURNING id`);
     const wartungEinfuegen = db.prepare('INSERT INTO wartungen (artikel_id, benutzer_id, art, datum, notiz) VALUES (?, ?, ?, ?, ?)');
     const wartungenJe = new Map();
@@ -158,10 +159,11 @@ export function exportRouter({ db, plattformen, erweiterungen }) {
     db.transaction(() => {
       for (const k of Array.isArray(daten?.konvolute) ? daten.konvolute : []) {
         if (!k?.name) continue;
-        const { id } = db.prepare(`INSERT INTO konvolute (benutzer_id, name, preis, kaufdatum, quelle, notizen, aufteilung)
-          VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`).get(req.benutzer.id, String(k.name).slice(0, 200), Number.isFinite(k.preis) ? k.preis : null,
+        const { id } = db.prepare(`INSERT INTO konvolute (benutzer_id, name, preis, kaufdatum, quelle, notizen, aufteilung, teile, abgeschlossen_am)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).get(req.benutzer.id, String(k.name).slice(0, 200), Number.isFinite(k.preis) ? k.preis : null,
           /^\d{4}(-\d{2}(-\d{2})?)?$/.test(k.kaufdatum ?? '') ? k.kaufdatum : null, k.quelle ? String(k.quelle).slice(0, 200) : null,
-          k.notizen ? String(k.notizen).slice(0, 5000) : null, k.aufteilung === 'wert' ? 'wert' : 'gleich');
+          k.notizen ? String(k.notizen).slice(0, 5000) : null, k.aufteilung === 'wert' ? 'wert' : 'gleich',
+          Number.isInteger(k.teile) && k.teile > 0 ? k.teile : null, /^\d{4}-\d{2}-\d{2}/.test(k.abgeschlossen_am ?? '') ? String(k.abgeschlossen_am).slice(0, 19) : null);
         konvolutIds.set(k.id, id);
       }
       for (const eintrag of daten?.eigeneKatalogeintraege ?? []) {

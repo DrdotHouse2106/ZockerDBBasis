@@ -1,10 +1,12 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  ARTIKELTYPEN, MERCH_KATEGORIEN, MERCH_VERPACKUNGEN, merchVerpackung, merchVerpackungAnwenden, ZUSTAENDE, VOLLSTAENDIGKEITEN, REGIONEN, HERKUNFT, DIGITAL_QUELLEN, istModerator,
+  ARTIKELTYPEN, MERCH_KATEGORIEN, MERCH_VERPACKUNGEN, merchVerpackung, merchVerpackungAnwenden, merchTitelVorschlag, ZUSTAENDE, VOLLSTAENDIGKEITEN, REGIONEN, HERKUNFT, DIGITAL_QUELLEN, istModerator,
   beilagenAusVollstaendigkeit, datentraegerVon, neuauflagenFuer, vollstaendigkeitAusBeilagen, BEILAGE_OHNE, ohneAnleitungUeblich, zustandBeschriftung, KAUFQUELLEN, INLAY_MAENGEL, hatInlayZustand,
 } from '../../../shared/konstanten.js';
 import { nummernHilfe } from '../../../shared/nummernhilfe.js';
 import { RegionHilfe, RegionAusNummer } from '../komponenten/RegionHilfe.jsx';
+import RegionFuehrer from '../komponenten/RegionFuehrer.jsx';
+import Begleiter from '../komponenten/Begleiter.jsx';
 import { usePlattformen } from '../plattformen.js';
 import { useSitzung } from '../sitzung.js';
 import PlattformAuswahl from '../komponenten/PlattformAuswahl.jsx';
@@ -32,7 +34,7 @@ const FARBVORSCHLAEGE = [
 ];
 
 const LEER = {
-  typ: 'spiel', titel: '', plattform: '', plattform_id: null, variante_id: null, katalog_id: null, barcode: '', cover_url: '', zustand: '', vollstaendigkeit: '',
+  typ: 'spiel', titel: '', plattform: '', plattform_id: null, variante_id: null, katalog_id: null, barcode: '', barcode2: '', cover_url: '', zustand: '', vollstaendigkeit: '',
   region: 'pal_de', farbe: '', edition: '', modellnummer: '', seriennummer: '', notizen: '', kaufpreis: '', kaufdatum: '', anzahl: 1,
   marktwert: '', herkunft: '', konvolut_id: null, bestand: 'besitz', digital_quelle: null,
   lagerort_ort: '', lagerort_regal: '', lagerort_fach: '', beilagen: null, seriennummer_ovp: '', privat: false, zustand_ovp: '', zustand_inlay: '', inlay_maengel: '',
@@ -94,10 +96,17 @@ export default function ArtikelFormular({ route, artikelId }) {
   // Beilagen-Liste (Zusatzfeld) – steht direkt unter der Vollständigkeit, beide füllen sich gegenseitig vor
   // Merch (Figuren, Funko Pops …): Sockel, Zertifikat und Karte/Code gehören zum Typ – die Checkliste ist hier immer da
   const merch = werte?.typ === 'merch';
+  // Leeres Steelbook: Größe (G1/G2) gehört ins Feld Edition
+  const steelbook = merch && /steel\s*-?\s*book/i.test(werte.titel ?? '');
+  const titelVorschlag = merch ? merchTitelVorschlag(werte.merch_kategorie, werte.spiel_titel) : null;
   const beilagenSichtbar = (Boolean(funktionen.beilagen) || merch) && werte?.bestand !== 'digital';
   // Im Konto ausgeblendete Felder (bereits ausgefüllte bleiben sichtbar, damit nichts unbemerkt verloren geht)
   const ausgeblendet = new Set(benutzer?.ausgeblendete_felder ?? []);
   const zeige = (feld) => !ausgeblendet.has(feld) || Boolean(werte?.[feld]);
+  // Begleitetes Hinzufügen (im Konto einschaltbar): Feld für Feld mit Erklärung statt der ganzen Liste – nur beim Neuanlegen
+  const formRef = useRef(null);
+  const [alleFelder, setAlleFelder] = useState(false);
+  const begleitet = Boolean(funktionen.begleitet) && !bearbeiten && !alleFelder;
   // Spiele haben praktisch nie Seriennummern (die gibt es bei Geräten) – dafür eine Drucknummer auf dem Cover
   const spiel = werte?.typ === 'spiel';
   const [fehler, setFehler] = useState({});
@@ -356,8 +365,9 @@ export default function ArtikelFormular({ route, artikelId }) {
 
   return (
     <Layout route={route} titel={bearbeiten ? 'Artikel bearbeiten' : 'Neuer Artikel'} zurueck>
-      <form onSubmit={speichern} onInput={() => setBeruehrt(true)} className="mx-auto max-w-3xl space-y-4 pb-8" noValidate>
-        <div className="karte flex gap-4 p-4">
+      <form ref={formRef} onSubmit={speichern} onInput={() => setBeruehrt(true)} className="mx-auto max-w-3xl space-y-4 pb-8" noValidate>
+        <Begleiter formRef={formRef} aktiv={begleitet} onAlleZeigen={() => setAlleFelder(true)} />
+        <div className="karte flex gap-4 p-4" data-schritt="Foto & Katalog">
           <Cover url={vorschauUrl} typ={werte.typ} alt="" className="h-32 w-24 shrink-0 rounded-xl" />
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             {katalogEintrag ? (
@@ -391,7 +401,14 @@ export default function ArtikelFormular({ route, artikelId }) {
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Artikeltyp">
               {ARTIKELTYPEN.map((t) => (
                 <button key={t.value} type="button" role="radio" aria-checked={werte.typ === t.value} title={t.beschreibung}
-                  onClick={() => setze('typ')(t.value)}
+                  onClick={() => {
+                    setze('typ')(t.value);
+                    // Merch zu einem Spiel: Das Spiel wird „gehört zu“ – der Artikel selbst ist kein Exemplar des Spiels
+                    if (t.value === 'merch' && katalogEintrag?.typ === 'spiel' && werte.katalog_id === katalogEintrag.id) {
+                      setWerte((w) => ({ ...w, typ: 'merch', katalog_id: null, cover_url: '', spiel_katalog_id: katalogEintrag.id, spiel_titel: katalogEintrag.titel }));
+                      setKatalogEintrag(null);
+                    }
+                  }}
                   className={`${werte.typ === t.value ? 'chip-aktiv' : 'chip'} justify-center rounded-xl py-2`}>
                   <Symbol name={t.value} className="size-4" />{t.label}
                 </button>
@@ -413,7 +430,15 @@ export default function ArtikelFormular({ route, artikelId }) {
                 )}
               </Feld>
               <Feld label="Gehört zu (Spiel, optional)" fehler={fehler.spiel_katalog_id}>
-                {(id) => <SpielWahl id={id} katalogId={werte.spiel_katalog_id} titel={werte.spiel_titel} onChange={(kid, t) => setWerte((w) => ({ ...w, spiel_katalog_id: kid, spiel_titel: t }))} />}
+                {(id) => (
+                  <>
+                    <SpielWahl id={id} katalogId={werte.spiel_katalog_id} titel={werte.spiel_titel} onChange={(kid, t) => setWerte((w) => ({ ...w, spiel_katalog_id: kid, spiel_titel: t }))} />
+                    {titelVorschlag && titelVorschlag !== werte.titel && (
+                      <button type="button" className="mt-1 block text-left text-xs text-akzent-hell underline" data-testid="titel-vorschlag"
+                        onClick={() => setWerte((w) => ({ ...w, titel: titelVorschlag }))}>Titel übernehmen: „{titelVorschlag}“</button>
+                    )}
+                  </>
+                )}
               </Feld>
             </>
           )}
@@ -423,6 +448,10 @@ export default function ArtikelFormular({ route, artikelId }) {
                 <PlattformAuswahl id={id} wert={werte.plattform_id} nur={barcodePlattform ? [barcodePlattform] : katalogPlattformIds}
                   onChange={(pid) => setWerte((w) => ({ ...w, plattform_id: pid, plattform: plattformen.find((x) => x.id === pid)?.name ?? '' }))} />
                 {barcodePlattform && werte.plattform_id === barcodePlattform && <span className="mt-1 block text-xs text-leise">Aus dem Barcode erkannt</span>}
+                {spiel && werte.bestand !== 'digital' && <ZweiKonsolenHinweis ids={katalogPlattformIds} plattformen={plattformen} />}
+                {spiel && !werte.plattform_id && werte.bestand !== 'digital' && (
+                  <span className="mt-1 block text-xs text-warnung" data-testid="hinweis-ohne-plattform">Ohne Plattform fehlen Wert, Preise und das passende Cover.</span>
+                )}
               </>
             )}
           </Feld>}
@@ -491,18 +520,22 @@ export default function ArtikelFormular({ route, artikelId }) {
               {(id) => (
                 <>
                   <Auswahl id={id} wert={werte.region} onChange={setze('region')} optionen={REGIONEN} />
+                  {spiel && !werte.region && werte.bestand !== 'digital' && (
+                    <span className="mt-1 block text-xs text-warnung" data-testid="hinweis-ohne-region">Ohne Region lassen sich Wert und Preise nicht der richtigen Fassung (PAL, NTSC) zuordnen.</span>
+                  )}
                   {spiel && <RegionAusNummer nummer={werte.modellnummer} region={werte.region} onUebernehmen={(region) => setWerte((w) => ({ ...w, region }))} />}
+                  <RegionFuehrer typ={werte.typ} onUebernehmen={(region) => setWerte((w) => ({ ...w, region }))} />
                   <RegionHilfe />
                 </>
               )}
             </Feld>
           )}
-          <Feld label={(zeige('zustand_ovp') && werte.bestand !== 'digital' && werte.vollstaendigkeit !== 'nur_geraet') || merch ? zustandBeschriftung(werte.typ).traeger : 'Zustand'} fehler={fehler.zustand}>
+          <Feld label={(zeige('zustand_ovp') && werte.bestand !== 'digital' && werte.vollstaendigkeit !== 'nur_geraet') || merch ? zustandBeschriftung(werte.typ, werte.merch_kategorie).traeger : 'Zustand'} fehler={fehler.zustand}>
             {(id) => <Auswahl id={id} wert={werte.zustand} onChange={setze('zustand')} optionen={ZUSTAENDE} />}
           </Feld>
           {/* Merch: Verpackung (Box, Blister) nur bewerten, wenn sie geöffnet vorhanden ist – ungeöffnet ist sie „Neu/OVP“ */}
           {zeige('zustand_ovp') && werte.bestand !== 'digital' && werte.vollstaendigkeit !== 'nur_geraet' && (!merch || merchVerpackung(werte) === 'geoeffnet') && (
-            <Feld label={zustandBeschriftung(werte.typ).ovp} fehler={fehler.zustand_ovp}>
+            <Feld label={zustandBeschriftung(werte.typ, werte.merch_kategorie).ovp} fehler={fehler.zustand_ovp}>
               {(id) => <Auswahl id={id} wert={werte.zustand_ovp} onChange={setze('zustand_ovp')} optionen={ZUSTAENDE} />}
             </Feld>
           )}
@@ -593,8 +626,8 @@ export default function ArtikelFormular({ route, artikelId }) {
             </Feld>
           )}
           {zeige('edition') && (
-            <Feld label={merch ? 'Edition (Exclusive, Chase, Glow, limitiert …)' : 'Edition / Variante'} fehler={fehler.edition}>
-              {(id) => <input id={id} className="eingabe" value={werte.edition} onChange={setze('edition')} placeholder={merch ? 'z. B. Chase, Glow-in-the-Dark, Convention Exclusive' : 'z. B. Zelda 25th Anniversary'} />}
+            <Feld label={steelbook ? 'Größe / Edition (G1, G2 …)' : merch ? 'Edition (Exclusive, Chase, Glow, limitiert …)' : 'Edition / Variante'} fehler={fehler.edition}>
+              {(id) => <input id={id} className="eingabe" value={werte.edition} onChange={setze('edition')} placeholder={steelbook ? 'z. B. G2' : merch ? 'z. B. Chase, Glow-in-the-Dark, Convention Exclusive' : 'z. B. Zelda 25th Anniversary'} />}
             </Feld>
           )}
           {zeige('edition') && <EditionAlsVariante werte={werte} varianten={varianten} merch={merch} wahl={varianteAusEdition} setWahl={setVarianteAusEdition}
@@ -714,7 +747,20 @@ export default function ArtikelFormular({ route, artikelId }) {
               {(id) => (
                 <div className="flex gap-2">
                   <input id={id} className="eingabe font-mono" value={werte.barcode} onChange={setze('barcode')} inputMode="numeric" autoComplete="off" />
-                  <button type="button" className="knopf-sekundaer px-3" onClick={() => setScannerOffen(true)} aria-label="Barcode scannen">
+                  <button type="button" className="knopf-sekundaer px-3" onClick={() => setScannerOffen('barcode')} aria-label="Barcode scannen">
+                    <Symbol name="scan" />
+                  </button>
+                </div>
+              )}
+            </Feld>
+          )}
+          {/* Zweiter Code, z. B. ein Aufkleber über dem aufgedruckten – erst sichtbar, wenn der erste eingetragen ist */}
+          {zeige('barcode') && (werte.barcode || werte.barcode2) && (
+            <Feld label="Zweiter Barcode (z. B. Aufkleber)" fehler={fehler.barcode2}>
+              {(id) => (
+                <div className="flex gap-2">
+                  <input id={id} className="eingabe font-mono" value={werte.barcode2} onChange={setze('barcode2')} inputMode="numeric" autoComplete="off" />
+                  <button type="button" className="knopf-sekundaer px-3" onClick={() => setScannerOffen('barcode2')} aria-label="Zweiten Barcode scannen">
                     <Symbol name="scan" />
                   </button>
                 </div>
@@ -746,7 +792,7 @@ export default function ArtikelFormular({ route, artikelId }) {
         </Abschnitt>
 
         {!bearbeiten && !werte.katalog_id && (
-          <fieldset className="space-y-2 rounded-xl border border-rand p-3 text-sm">
+          <fieldset className="space-y-2 rounded-xl border border-rand p-3 text-sm" data-schritt="Katalogeintrag">
             <legend className="px-1 font-semibold">Katalogeintrag</legend>
             <p className="text-leise">Für eigene Einträge wird ein Katalogeintrag angelegt – so findest du ihn per Suche und Barcode wieder.</p>
             {[
@@ -776,7 +822,7 @@ export default function ArtikelFormular({ route, artikelId }) {
 
       {scannerOffen && (
         <BarcodeScanner
-          onErkannt={(code) => { setze('barcode')(code); setScannerOffen(false); }}
+          onErkannt={(code) => { setze(scannerOffen)(code); setScannerOffen(false); }}
           onSchliessen={() => setScannerOffen(false)}
         />
       )}
@@ -817,7 +863,9 @@ function KonvolutWahl({ konvolute, wert, fehler, onWahl, onNeu }) {
         <>
           <select id={id} className="eingabe" defaultValue={wert ?? ''} ref={unkontrolliert(wert)} onChange={(e) => (e.target.value === 'neu' ? setNeu({ name: '', preis: '', kaufdatum: '' }) : onWahl(e.target.value ? Number(e.target.value) : null))}>
             <option value="">– ohne Konvolut –</option>
-            {konvolute.map((k) => <option key={k.id} value={k.id}>{k.name}{k.preis != null ? ` (${euro(k.preis)})` : ''}</option>)}
+            {/* Abgeschlossene Konvolute nur, wenn der Artikel schon dazugehört */}
+            {konvolute.filter((k) => !k.abgeschlossen_am || k.id === Number(werte.konvolut_id))
+              .map((k) => <option key={k.id} value={k.id}>{k.name}{k.preis != null ? ` (${euro(k.preis)})` : ''}{k.teile ? ` – ${k.stueck}/${k.teile}` : ''}</option>)}
             <option value="neu">+ Neues Konvolut …</option>
           </select>
           {gewaehlt && <a className="mt-1 block text-xs text-akzent-hell underline" href={`#/konvolut/${gewaehlt.id}`}>Konvolut ansehen ({gewaehlt.artikel} Artikel)</a>}
@@ -829,7 +877,7 @@ function KonvolutWahl({ konvolute, wert, fehler, onWahl, onNeu }) {
 
 function Abschnitt({ titel, hinweis, children }) {
   return (
-    <fieldset className="karte grid gap-4 p-4 sm:grid-cols-2">
+    <fieldset className="karte grid gap-4 p-4 sm:grid-cols-2" data-abschnitt={titel}>
       <legend className="float-left mb-0 w-full sm:col-span-2">
         <span className="font-semibold">{titel}</span>
         {hinweis && <span className="block text-xs text-leise">{hinweis}</span>}
@@ -899,5 +947,21 @@ function EditionAlsVariante({ werte, varianten, merch, wahl, setWahl, onWaehle, 
         </select>
       )}
     </div>
+  );
+}
+
+// Konsolen-Generationen, deren Discs oft für beide erscheinen (Smart Delivery, PS4-Disc mit PS5-Upgrade)
+const KONSOLEN_PAARE = [['XOne', 'XSX'], ['PS4', 'PS5']];
+
+/** Gibt es das Spiel für beide Konsolen einer Generation, kurz erklären, welche Plattform man wählt. */
+function ZweiKonsolenHinweis({ ids, plattformen }) {
+  const kurz = new Set(ids.map((id) => plattformen.find((p) => p.id === id)?.kurz).filter(Boolean));
+  const paar = KONSOLEN_PAARE.find(([a, b]) => kurz.has(a) && kurz.has(b));
+  if (!paar) return null;
+  return (
+    <span className="mt-1 block text-xs text-leise" data-testid="hinweis-zwei-konsolen">
+      Erschienen für {paar[0]} und {paar[1]}: Läuft deine Disc auf beiden (z. B. Smart Delivery oder PS5-Upgrade), wähle die Plattform,
+      die auf dem Cover zuerst bzw. groß steht – bei Steelbooks die auf der Disc. Wert und Preise hängen daran, die Disc bleibt dieselbe.
+    </span>
   );
 }

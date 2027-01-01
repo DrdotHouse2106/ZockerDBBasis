@@ -79,3 +79,16 @@ test('Leere Verpackung (Nur OVP): Fotos lassen sich beitragen, keine Disc gesuch
   await checkliste.getByRole('button', { name: /Verpackung vorne/ }).click();
   await expect(fotos.locator('input[type="file"]').first()).toBeAttached();
 });
+
+test('Foto des Exemplars als Titelbild übernehmen', async ({ page }) => {
+  await anmelden(page, 'titelbild_e2e');
+  const a = await (await page.request.post('/api/artikel', { data: { typ: 'merch', titel: 'Titelbild-Steelbook (E2E)' } })).json();
+  const bild = await sharp({ create: { width: 600, height: 800, channels: 3, background: '#cc3366' } }).jpeg().toBuffer();
+  expect((await page.request.post(`/api/artikel/${a.id}/medien`, { multipart: { art: 'foto_vorne', datei: { name: 'vorne.jpg', mimeType: 'image/jpeg', buffer: bild } } })).ok()).toBeTruthy();
+
+  await page.goto('/?app=1#/lagerorte');
+  await page.evaluate((id) => { window.location.hash = `#/artikel/${id}`; }, a.id);
+  await page.locator('[data-tour="fotos"]').getByRole('button', { name: 'Als Titelbild verwenden' }).click();
+  await expect(page.getByText('Als Titelbild übernommen.')).toBeVisible();
+  await expect(page.locator(`img[alt="Titelbild-Steelbook (E2E)"]`).first()).toHaveAttribute('src', /\/api\/dateien\//);
+});

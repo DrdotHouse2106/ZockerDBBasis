@@ -16,7 +16,7 @@ import { MerkmalVorschlaege } from '../komponenten/Wartung.jsx';
 import { AdminZockerdb } from '../komponenten/Zockerdb.jsx';
 import AdminUpdate from '../komponenten/AdminUpdate.jsx';
 import { TourAngebot } from '../tour.jsx';
-import { FREISTELL_SYSTEME } from '../zugang.js';
+import { FREISTELL_SYSTEME, apiUrl } from '../zugang.js';
 
 const REITER = [['uebersicht', 'Übersicht'], ['benutzer', 'Benutzer & Rollen'], ['einstellungen', 'Einstellungen'], ['rechtliches', 'Rechtliches'], ['sicherungen', 'Sicherungen']];
 const MODUL_REITER = MODUL.adminReiter ?? [];
@@ -116,6 +116,12 @@ function Uebersicht({ d }) {
       </div>
       {d.freistellen?.aktiv && <FreistellenStand />}
       <MerkmalVorschlaege />
+      <section className="karte space-y-2 p-4" data-tour="admin-datenqualitaet">
+        <h2 className="font-semibold">Datenqualität</h2>
+        <p className="text-sm text-leise">Prüft, ob Spiele, Konsolen, Zubehör, Merch und Fotos richtig angelegt wurden: ohne Katalogeintrag, Plattform oder Region, Plattform, Region oder Fassung im Titel, doppelte eigene Katalogeinträge, mehrdeutige Barcodes, Fotos mit falscher Region, Plattformen ohne Konsolen-Eintrag. Der Bericht enthält keine Namen oder E-Mail-Adressen.</p>
+        <a className="knopf-sekundaer inline-block" href={apiUrl('/api/admin/datenqualitaet')} download>Bericht herunterladen</a>
+      </section>
+      <Ladezeiten />
       <Andockpunkt name="admin.uebersicht" d={d} />
       <AdminZockerdb />
       <AdminUpdate />
@@ -460,6 +466,23 @@ function Einladungen() {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** Ladezeiten des Servers seit dem Start (oder dem letzten Zurücksetzen) als Datei – zum Eingrenzen langsamer Seiten. */
+function Ladezeiten() {
+  const zeigeHinweis = useHinweis();
+  const zuruecksetzen = () => api.adminMessungZuruecksetzen()
+    .then(() => zeigeHinweis('Messung neu gestartet.'), (e) => zeigeHinweis(e.message, 'fehler'));
+  return (
+    <section className="karte space-y-2 p-4" data-tour="admin-ladezeiten">
+      <h2 className="font-semibold">Ladezeiten</h2>
+      <p className="text-sm text-leise">Misst seit dem Start des Servers, wie lange jede Anfrage dauert: je Bereich Anzahl, Mittel und die langsamsten 5 %, dazu einzelne Anfragen über 0,3 Sekunden, abgebrochene Ladevorgänge (Web oder App) und die Uhrzeit, wenn der ganze Server länger als eine Sekunde hing. Ohne Namen, Inhalte oder Suchbegriffe. Ein Update startet die Messung neu.</p>
+      <div className="flex flex-wrap gap-2">
+        <a className="knopf-sekundaer inline-block" href={apiUrl('/api/admin/messung')} download>Bericht herunterladen</a>
+        <button type="button" className="knopf-sekundaer" onClick={zuruecksetzen}>Neu starten</button>
+      </div>
     </section>
   );
 }

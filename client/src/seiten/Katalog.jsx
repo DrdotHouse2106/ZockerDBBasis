@@ -11,6 +11,7 @@ import { useSitzung } from '../sitzung.js';
 import Layout from '../komponenten/Layout.jsx';
 import Cover from '../komponenten/Cover.jsx';
 import Symbol from '../komponenten/Symbole.jsx';
+import { TourAngebot } from '../tour.jsx';
 
 export default function Katalog({ route }) {
   const { benutzer } = useSitzung();
@@ -50,6 +51,7 @@ export default function Katalog({ route }) {
   return (
     <Layout route={route} titel={plattform ? `Katalog: ${plattform.name}` : 'Katalog'} zurueck={zeigeListe ? '/katalog' : undefined}>
       <div className="space-y-4">
+        <TourAngebot tour="katalog" />
         <label className="relative block">
           <span className="sr-only">Katalog durchsuchen</span>
           <Symbol name="suche" className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-leise" />

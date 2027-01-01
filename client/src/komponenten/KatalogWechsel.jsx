@@ -34,7 +34,7 @@ export default function KatalogWechsel({ artikel, onGeaendert, onSchliessen }) {
   return (
     <section className="karte space-y-2 p-4 text-sm" data-testid="katalog-wechsel">
       <h3 className="font-semibold">Anderen Katalogeintrag wählen</h3>
-      <p className="text-xs text-leise">Suche den passenden Eintrag im Katalog. Das Exemplar behält alle deine Angaben; nur die Verknüpfung (und die Ausgabe) ändert sich.</p>
+      <p className="text-xs text-leise">Suche den passenden Eintrag im Katalog. Das Exemplar behält alle deine Angaben und Fotos; nur die Verknüpfung (und die Ausgabe) ändert sich. Freigegebene Fotos prüft die Moderation am neuen Eintrag noch einmal.</p>
       <input type="search" className="eingabe" value={text} onChange={(e) => setText(e.target.value)} aria-label="Katalog durchsuchen" autoComplete="off" />
       {treffer && !treffer.length && <p className="text-leise">Nichts gefunden.</p>}
       {treffer?.length > 0 && (
@@ -44,6 +44,7 @@ export default function KatalogWechsel({ artikel, onGeaendert, onSchliessen }) {
               <button type="button" role="option" aria-selected={e.id === artikel.katalog_id} disabled={laeuft || e.id === artikel.katalog_id}
                 className="w-full px-3 py-2 text-left hover:bg-karte-hover disabled:opacity-60" onClick={() => waehle(e)}>
                 {e.titel}{e.erscheinungsjahr ? <span className="text-leise"> · {e.erscheinungsjahr}</span> : null}{e.id === artikel.katalog_id ? <span className="text-leise"> (aktuell)</span> : null}
+                {e.plattformen?.length > 0 && <span className="block text-xs text-leise">{e.plattformen.join(', ')}</span>}
               </button>
             </li>
           ))}

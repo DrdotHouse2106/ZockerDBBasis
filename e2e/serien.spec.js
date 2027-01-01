@@ -116,7 +116,7 @@ test('Tour „Figurenserien“: Angebot auf der Serienseite, alle Ziele vorhande
   const fehler = fehlerSammeln(page);
   await anmelden(page, `figurentour_${Date.now() % 100000}`);
   await page.goto('/?app=1#/serien');
-  await page.locator('[data-tour-angebot="figurenserien"]').getByRole('button', { name: 'Tour starten' }).click();
+  await page.locator('[data-tour-angebot="figurenserien"]').getByRole('button', { name: 'Zeigen' }).click();
   const blase = page.getByRole('dialog');
   const ziele = { 'Deine Figurenserien': 'serien-liste', Unterserien: 'serie-unterserien', 'Eine Unterserie': 'serie-kopf', 'Ansehen, Sammeln, Pflegen': 'serien-modus',
     'Farbpunkte und Filter': 'figuren-filter', 'Fehlt eine Figur?': 'figur-anlegen', 'Eigene Serie anlegen': 'serie-neu' };

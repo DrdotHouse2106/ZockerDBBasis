@@ -9,6 +9,7 @@ import { RECHTLICHE_VORLAGEN } from './rechtliche-vorlagen.js';
 import { MODULE } from './module.js';
 import { normSql } from './services/suchwoerter.js';
 import { bekannteSpieleVerknuepfen } from './services/serienspiele.js';
+import { loescheWennUngenutzt } from './services/katalog.js';
 
 // Migrationen werden der Reihe nach ausgeführt. Neue Änderungen am Schema
 // immer als neuen Eintrag unten anhängen – bestehende nie verändern.
@@ -1059,7 +1060,84 @@ const MIGRATIONEN = [
         (SELECT v.region FROM katalog_varianten v WHERE v.id = medien.variante_id))
       WHERE region IS NULL`);
   },
+  // Werkstatt: offene Defekte im Wartungsverlauf („Laser liest nicht“) mit Suchbegriff fürs Ersatzteil; behoben = normaler Eintrag
+  (db) => {
+    const spalten = spaltenVon(db, 'wartungen');
+    if (!spalten.includes('offen')) db.exec('ALTER TABLE wartungen ADD COLUMN offen INTEGER NOT NULL DEFAULT 0');
+    if (!spalten.includes('teil')) db.exec('ALTER TABLE wartungen ADD COLUMN teil TEXT');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_wartungen_offen ON wartungen (benutzer_id) WHERE offen = 1');
+  },
+  // Übrig gebliebene Katalogeinträge des Tour-Beispiels („Super Mario World (Beispiel)“) ohne Exemplar aufräumen –
+  // ab jetzt verschwinden sie mit dem Beispiel selbst
+  (db) => {
+    for (const id of db.prepare("SELECT id FROM katalog WHERE quelle = 'eigen' AND status = 'privat' AND titel LIKE '% (Beispiel)'").pluck().all()) loescheWennUngenutzt(db, id);
+  },
+  // Konvolute: erwartete Anzahl Teile und „abgeschlossen“ (alles daraus erfasst – aus der Auswahl beim Eintragen verschwunden)
+  (db) => {
+    const spalten = spaltenVon(db, 'konvolute');
+    if (!spalten.includes('teile')) db.exec('ALTER TABLE konvolute ADD COLUMN teile INTEGER');
+    if (!spalten.includes('abgeschlossen_am')) db.exec('ALTER TABLE konvolute ADD COLUMN abgeschlossen_am TEXT');
+  },
+  // Merch hat keine Region – versehentlich gespeicherte Voreinstellung (PAL-DE) an Exemplaren und ihren Fotos entfernen
+  `UPDATE medien SET region = NULL WHERE artikel_id IN (SELECT id FROM artikel WHERE typ = 'merch');
+   UPDATE artikel SET region = NULL WHERE typ = 'merch';`,
+  // Region des Exemplars nachträglich geändert, seine Fotos blieben bei der alten: angleichen, wenn alle Fotos des Exemplars
+  // noch dieselbe Region haben (dann wurde keines von Hand umgestellt). Ab jetzt zieht das Ändern am Exemplar sie mit.
+  `UPDATE medien SET region = (SELECT a.region FROM artikel a WHERE a.id = medien.artikel_id)
+   WHERE artikel_id IN (SELECT a.id FROM artikel a WHERE a.region IS NOT NULL AND a.typ != 'merch'
+     AND (SELECT COUNT(DISTINCT m.region) FROM medien m WHERE m.artikel_id = a.id) = 1
+     AND NOT EXISTS (SELECT 1 FROM medien m WHERE m.artikel_id = a.id AND (m.region IS NULL OR m.region = a.region)))`,
+  // Beim Annehmen von Plattform-Vorschlägen abgeschnittene Kurznamen („Radofin 3011 (Jeux V“) → Name ohne Klammerzusatz
+  `UPDATE plattformen SET kurz = trim(substr(name, 1, instr(name, ' (') - 1))
+   WHERE length(name) > 20 AND kurz = substr(name, 1, 20) AND instr(name, ' (') > 1`,
+  // Zweiter Barcode je Exemplar (z. B. Aufkleber über dem aufgedruckten Code)
+  (db) => {
+    if (!spaltenVon(db, 'artikel').includes('barcode2')) db.exec('ALTER TABLE artikel ADD COLUMN barcode2 TEXT');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_artikel_barcode2 ON artikel (barcode2) WHERE barcode2 IS NOT NULL');
+  },
+  // Barcode lernt die Ausgabe: Region, Variante und Fassung (aus den vorhandenen Exemplaren nachgetragen)
+  (db) => {
+    const spalten = spaltenVon(db, 'barcode_zuordnungen');
+    if (!spalten.includes('region')) db.exec('ALTER TABLE barcode_zuordnungen ADD COLUMN region TEXT');
+    if (!spalten.includes('variante_id')) db.exec('ALTER TABLE barcode_zuordnungen ADD COLUMN variante_id INTEGER REFERENCES katalog_varianten (id) ON DELETE SET NULL');
+    if (!spalten.includes('edition')) db.exec('ALTER TABLE barcode_zuordnungen ADD COLUMN edition TEXT');
+    for (const feld of ['barcode', 'barcode2']) {
+      db.exec(`UPDATE barcode_zuordnungen SET
+        region = COALESCE(region, (SELECT a.region FROM artikel a WHERE a.${feld} = barcode_zuordnungen.code AND a.katalog_id = barcode_zuordnungen.katalog_id
+          AND a.benutzer_id = barcode_zuordnungen.benutzer_id ORDER BY a.id DESC LIMIT 1)),
+        variante_id = COALESCE(variante_id, (SELECT a.variante_id FROM artikel a WHERE a.${feld} = barcode_zuordnungen.code AND a.katalog_id = barcode_zuordnungen.katalog_id
+          AND a.benutzer_id = barcode_zuordnungen.benutzer_id ORDER BY a.id DESC LIMIT 1)),
+        edition = COALESCE(edition, (SELECT a.edition FROM artikel a WHERE a.${feld} = barcode_zuordnungen.code AND a.katalog_id = barcode_zuordnungen.katalog_id
+          AND a.benutzer_id = barcode_zuordnungen.benutzer_id ORDER BY a.id DESC LIMIT 1))`);
+    }
+  },
+  // Beim Wechsel des Katalogeintrags blieben die Fotos des Exemplars am alten Eintrag: nachziehen. Freigegebene prüft die
+  // Moderation am neuen Eintrag erneut (außer eigene des Moderationsteams) – wie beim Wechsel selbst (fotosMitnehmen)
+  (db) => fotosNachziehen(db),
+  // Fassung erst nach den Fotos am Exemplar eingetragen: an die Fotos weitergeben
+  (db) => fotoFassungNachtragen(db),
 ];
+
+/**
+ * Fassung des Exemplars an seine Fotos ohne Fassung weitergeben, wenn keines eine eigene hat (Migration). Freigegebene Fotos
+ * normaler Benutzer bleiben: Die Fassung ist freier Text, den dort niemand geprüft hat.
+ */
+export function fotoFassungNachtragen(db) {
+  db.exec(`UPDATE medien SET edition = (SELECT substr(trim(a.edition), 1, 60) FROM artikel a WHERE a.id = medien.artikel_id)
+    WHERE edition IS NULL
+      AND (sichtbarkeit <> 'freigegeben' OR benutzer_id IN (SELECT id FROM benutzer WHERE rolle IN ('moderator', 'admin')))
+      AND artikel_id IN (SELECT a.id FROM artikel a WHERE a.typ IN ('spiel', 'konsole') AND trim(COALESCE(a.edition, '')) <> ''
+        AND a.benutzer_id = medien.benutzer_id AND NOT EXISTS (SELECT 1 FROM medien m WHERE m.artikel_id = a.id AND m.edition IS NOT NULL))`);
+}
+
+/** Fotos, deren Exemplar inzwischen an einem anderen Katalogeintrag hängt, dorthin umziehen (Migration). */
+export function fotosNachziehen(db) {
+  const falsch = `EXISTS (SELECT 1 FROM artikel a WHERE a.id = medien.artikel_id AND a.benutzer_id = medien.benutzer_id
+    AND a.katalog_id IS NOT NULL AND a.katalog_id <> medien.katalog_id)`;
+  db.exec(`UPDATE medien SET sichtbarkeit = 'eingereicht', oeffentlich = 0, oeffentlich_offen = oeffentlich_erlaubt
+    WHERE sichtbarkeit = 'freigegeben' AND benutzer_id NOT IN (SELECT id FROM benutzer WHERE rolle IN ('moderator', 'admin')) AND ${falsch};
+    UPDATE medien SET katalog_id = (SELECT a.katalog_id FROM artikel a WHERE a.id = medien.artikel_id), variante_id = NULL WHERE ${falsch};`);
+}
 
 const spaltenVon = (db, tabelle) => db.prepare(`PRAGMA table_info(${tabelle})`).all().map((sp) => sp.name);
 

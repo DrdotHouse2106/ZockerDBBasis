@@ -312,7 +312,7 @@ function TourSchritt({ schritt, k, nummer, gesamt, onWeiter, onZurueck, onBeende
                 <button ref={weiterRef} type="button" className="knopf-primaer px-3 py-1.5 text-sm" onClick={() => onBeenden({ fertig: true })}>Fertig – Beispiel löschen</button>
               </>
             ) : (
-              <button ref={weiterRef} type="button" className="knopf-primaer px-3 py-1.5 text-sm" onClick={onWeiter}>{schritt.ende ? 'Fertig' : 'Weiter'}</button>
+              <button ref={weiterRef} type="button" className="knopf-primaer px-3 py-1.5 text-sm" onClick={onWeiter}>{schritt.ende || nummer === gesamt ? 'Fertig' : 'Weiter'}</button>
             )}
           </div>
         </div>
@@ -321,29 +321,50 @@ function TourSchritt({ schritt, k, nummer, gesamt, onWeiter, onZurueck, onBeende
   );
 }
 
-/** Angebot einer Tour (z. B. auf der Sammlungsseite für Neue) – verschwindet nach „Nein danke“ oder der Tour. */
-export function TourAngebot({ tour: tourId, titel, text }) {
+/**
+ * Angebot einer kurzen Tour beim ersten Besuch einer Seite („Kurze Einführung: Werkstatt · 2 Schritte“) – verschwindet nach
+ * „Nein danke“ oder der Tour. Wer die frühere große Tour „Erste Schritte“ schon kennt, bekommt nur Touren zu neuen Funktionen
+ * (`neu: true`) angeboten; „Keine Einführungen mehr“ schaltet alle Angebote ab (Touren bleiben unter „Mehr → Hilfe & Touren“).
+ */
+export function TourAngebot({ tour: tourId, titel, text, nach }) {
   const { benutzer, aktualisiere } = useSitzung();
   const { touren, starte, aktiv } = useTour();
   const [weg, setWeg] = useState(false);
   const tour = touren.find((t) => t.id === tourId);
-  if (!tour || !benutzer || weg || aktiv || benutzer.touren?.[tourId]) return null;
-  const ablehnen = async () => {
+  const stand = benutzer?.touren ?? {};
+  if (!tour || !benutzer || weg || aktiv || stand[tourId] || stand.alle === 'abgelehnt') return null;
+  if (!tour.neu && stand['erste-schritte']) return null;
+  if (nach && !stand[nach]) return null;
+  // Erst die Frage „einfach oder komplett?“ beantworten lassen, dann Einführungen anbieten
+  if (MODUL.startseite && !stand.startfrage) return null;
+  const merke = async (touren) => {
     setWeg(true);
-    try { await api.kontoAendern({ touren: { [tourId]: 'abgelehnt' } }); await aktualisiere(); } catch { /* egal */ }
+    try { await api.kontoAendern({ touren }); await aktualisiere(); } catch { /* egal */ }
   };
+  const schritte = tour.schritte.filter((x) => !x.ende).length;
   return (
-    <section className="karte flex flex-col gap-3 border-akzent/50 p-4 sm:flex-row sm:items-center" data-tour-angebot={tourId}>
-      <span className="text-3xl" aria-hidden="true">🧭</span>
-      <div className="flex-1">
-        <p className="font-semibold">{titel ?? tour.titel}</p>
-        <p className="text-sm text-leise">{text ?? tour.beschreibung} Du kannst jederzeit abbrechen – und sie später unter „Mehr → Hilfe & Touren“ neu starten.</p>
+    <section className="karte flex flex-wrap items-center gap-x-3 gap-y-2 border-akzent/50 p-3" data-tour-angebot={tourId}>
+      <span className="text-2xl" aria-hidden="true">🧭</span>
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">{titel ?? `Kurze Einführung: ${tour.titel}`}</p>
+        <p className="text-xs text-leise">{text ?? tour.beschreibung} · {schritte} {schritte === 1 ? 'Schritt' : 'Schritte'}</p>
       </div>
-      <div className="flex gap-2">
-        <button type="button" className="knopf-sekundaer" onClick={ablehnen}>Nein danke</button>
-        <button type="button" className="knopf-primaer" onClick={() => starte(tourId)}>Tour starten</button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="text-xs text-leise underline" onClick={() => merke({ alle: 'abgelehnt' })}>Keine Einführungen mehr</button>
+        <button type="button" className="knopf-sekundaer px-3 py-1.5 text-sm" onClick={() => merke({ [tourId]: 'abgelehnt' })}>Nein danke</button>
+        <button type="button" className="knopf-primaer px-3 py-1.5 text-sm" onClick={() => starte(tourId)}>Zeigen</button>
       </div>
     </section>
+  );
+}
+
+/** „Keine Einführungen mehr“ zurücknehmen. */
+function EinfuehrungenWieder() {
+  const { aktualisiere } = useSitzung();
+  return (
+    <p className="text-sm">Einführungen beim ersten Besuch einer Seite sind ausgeschaltet.{' '}
+      <button type="button" className="text-akzent-hell underline" onClick={async () => { await api.kontoAendern({ touren: { alle: null } }); await aktualisiere(); }}>Wieder anbieten</button>
+    </p>
   );
 }
 
@@ -355,7 +376,8 @@ export function TourListe() {
   return (
     <section className="karte space-y-3 p-4" data-tour="mehr-touren">
       <h2 className="font-semibold">Hilfe & Touren</h2>
-      <p className="text-sm text-leise">Geführte Rundgänge mit Pfeilen durch die App – Schritt für Schritt, mit Beispieleinträgen, die danach wieder verschwinden.</p>
+      <p className="text-sm text-leise">Kurze Rundgänge mit Pfeilen durch die App – je Bereich ein paar Schritte, mit Beispieleinträgen, die danach wieder verschwinden. Beim ersten Besuch einer Seite wird die passende Einführung angeboten.</p>
+      {benutzer?.touren?.alle === 'abgelehnt' && <EinfuehrungenWieder />}
       <ul className="divide-y divide-rand">
         {touren.map((t) => (
           <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">

@@ -15,8 +15,8 @@ export function konvoluteRouter({ db, konvolute }) {
 
   router.post('/', (req, res) => {
     const d = pruefeKonvolut(req.body);
-    const { id } = db.prepare(`INSERT INTO konvolute (benutzer_id, name, preis, kaufdatum, quelle, notizen, aufteilung)
-      VALUES (@benutzer_id, @name, @preis, @kaufdatum, @quelle, @notizen, @aufteilung) RETURNING id`).get({ ...d, benutzer_id: req.benutzer.id });
+    const { id } = db.prepare(`INSERT INTO konvolute (benutzer_id, name, preis, kaufdatum, quelle, notizen, aufteilung, teile)
+      VALUES (@benutzer_id, @name, @preis, @kaufdatum, @quelle, @notizen, @aufteilung, @teile) RETURNING id`).get({ ...d, benutzer_id: req.benutzer.id });
     res.status(201).json(konvolute.hole(id, req.benutzer.id));
   });
 
@@ -30,7 +30,11 @@ export function konvoluteRouter({ db, konvolute }) {
     if (!k) return;
     const d = pruefeKonvolut({ ...k, ...req.body });
     db.prepare(`UPDATE konvolute SET name = @name, preis = @preis, kaufdatum = @kaufdatum, quelle = @quelle, notizen = @notizen,
-      aufteilung = @aufteilung WHERE id = @id`).run({ ...d, id: k.id });
+      aufteilung = @aufteilung, teile = @teile WHERE id = @id`).run({ ...d, id: k.id });
+    // Abschließen bzw. wieder öffnen: abgeschlossene Konvolute stehen nicht mehr zur Auswahl beim Eintragen
+    if (typeof req.body?.abgeschlossen === 'boolean') {
+      db.prepare(`UPDATE konvolute SET abgeschlossen_am = ${req.body.abgeschlossen ? "COALESCE(abgeschlossen_am, datetime('now'))" : 'NULL'} WHERE id = ?`).run(k.id);
+    }
     konvolute.aufteilen(k.id);
     res.json(konvolute.hole(k.id, req.benutzer.id));
   });

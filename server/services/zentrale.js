@@ -164,6 +164,9 @@ export function erstelleZentrale(db, { konfiguration: k, fetchFn = globalThis.fe
       treffer: (r.treffer ?? []).map(zentralZuEintrag).filter(Boolean),
       // Plattform des Barcodes (Name – die IDs sind je Server verschieden)
       plattform: text(r.plattform, 100),
+      // Barcode-Dienst der Zentrale überlastet: Meldung und Sekunden bis zum nächsten Versuch
+      fehler: text(r.fehler, 300),
+      warten: Number(r.warten) > 0 ? Math.min(300, Number(r.warten)) : null,
     };
   }
 

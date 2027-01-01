@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { MARKE } from '../../../shared/marke.js';
-import { ARTIKELTYPEN, beschriftung } from '../../../shared/konstanten.js';
+import { ARTIKELTYPEN, beschriftung, istEinfach } from '../../../shared/konstanten.js';
 import StatusAbzeichen from '../komponenten/StatusAbzeichen.jsx';
 import { api } from '../api.js';
 import { apiUrl, istApp } from '../zugang.js';
@@ -9,11 +9,12 @@ import { useSitzung } from '../sitzung.js';
 import Symbol from '../komponenten/Symbole.jsx';
 import { useHinweis } from '../komponenten/Hinweise.jsx';
 import { MODUL, Andockpunkt } from '../erweiterungen.jsx';
-import { TourListe } from '../tour.jsx';
+import { TourListe, TourAngebot } from '../tour.jsx';
 
 export default function Einstellungen({ route }) {
   const zeigeHinweis = useHinweis();
   const { status, benutzer, auth, abmelden } = useSitzung();
+  const einfach = istEinfach(benutzer);
   const [eigene, setEigene] = useState([]);
   const [importiert, setImportiert] = useState(null);
   const [steamAktiv, setSteamAktiv] = useState(false);
@@ -50,19 +51,24 @@ export default function Einstellungen({ route }) {
   return (
     <Layout route={route} titel="Mehr">
       <div className="mx-auto max-w-3xl space-y-4">
+        <TourAngebot tour="mehr" />
         <nav className="karte divide-y divide-rand overflow-hidden" aria-label="Weitere Seiten" data-tour="mehr-liste">
           {[
             ['#/konto', 'benutzer', 'Konto & Sicherheit', benutzer?.totp_aktiv ? 'Passwort, 2FA aktiv, Sichtbarkeit' : 'Passwort, Zwei-Faktor-Anmeldung, Sichtbarkeit'],
             ['#/katalog', 'suche', 'Katalog', 'Alle Spiele, Konsolen & Zubehör nach Plattform'],
-            ['#/kalender', 'kalender', 'Erscheint demnächst', 'Releasekalender für deine Systeme'],
-            ['#/verliehen', 'community', 'Leihliste', 'Verliehen und ausgeliehen von anderen'],
-            ['#/serien', 'merch', 'Figurenserien', 'Monster in my Pocket, Funko Pop! … – was dir je Serie und Farbe noch fehlt'],
-            ...(auth?.freistellen ? [['#/freistellen-pruefen', 'kamera', 'Freistellungen prüfen',
+            // Im einfachen Modus ausgeblendet (Konto → Ansicht & Eintragen)
+            ...(einfach ? [] : [
+              ['#/kalender', 'kalender', 'Erscheint demnächst', 'Releasekalender für deine Systeme'],
+              ['#/verliehen', 'community', 'Leihliste', 'Verliehen und ausgeliehen von anderen'],
+              ['#/serien', 'merch', 'Figurenserien', 'Monster in my Pocket, Funko Pop! … – was dir je Serie und Farbe noch fehlt'],
+            ]),
+            ...(auth?.freistellen && (!einfach || auth.freistellen.zuPruefen) ? [['#/freistellen-pruefen', 'kamera', 'Freistellungen prüfen',
               auth.freistellen.zuPruefen ? `${auth.freistellen.zuPruefen} ${auth.freistellen.zuPruefen === 1 ? 'Foto wartet' : 'Fotos warten'} – Original und Ergebnis vergleichen`
                 : 'Fotos ohne Hintergrund vergleichen und übernehmen – gerade nichts offen']] : []),
             ...(benutzer?.funktionen?.lagerort ? [['#/lagerorte', 'dokument', 'Lagerorte', 'Wo steht was? Übersicht und Zuordnung']] : []),
+            ...(benutzer?.funktionen?.wartung ? [['#/werkstatt', 'stift', 'Werkstatt', 'Was ist kaputt, was fehlt, was wurde repariert – mit Ersatzteilsuche']] : []),
             // Einträge von Zusatzmodulen
-            ...(MODUL.menue ?? []).filter((m) => !m.sichtbar || m.sichtbar({ auth, benutzer, status })).map((m) => [m.href, m.symbol, m.titel, m.text]),
+            ...(MODUL.menue ?? []).filter((m) => (!m.sichtbar || m.sichtbar({ auth, benutzer, status })) && (!einfach || m.einfach)).map((m) => [m.href, m.symbol, m.titel, m.text]),
             ['#/statistik', 'statistik', 'Statistik', 'Verteilung nach Plattform, Region, Zustand'],
             ['#/konvolute', 'dokument', 'Konvolute', 'Pakete zu einem Gesamtpreis – automatisch verteilt'],
             ...(status?.ideen ? [['#/ideen', 'info', 'Ideen & Fehler melden', status.ideen === 'brett' ? 'Was fehlt, was klemmt? Vorschlagen, melden, abstimmen' : 'Was fehlt, was klemmt? An zockerdb.de schicken']] : []),

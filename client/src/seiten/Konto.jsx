@@ -188,10 +188,11 @@ function ZusatzFelder({ konto, onSpeichern }) {
   const [an, setAn] = useState(konto.funktionen ?? {});
   useEffect(() => { setAn(konto.funktionen ?? {}); }, [konto.funktionen]);
   return (
+    <>
     <section className="karte space-y-3 p-4">
       <h2 className="flex items-center gap-2 font-semibold"><Symbol name="einstellungen" className="size-5" />Zusätzliche Felder</h2>
       <p className="text-sm text-leise">Für Sammler, die mehr festhalten möchten. Ausgeschaltete Felder tauchen beim Eintragen nicht auf – gespeicherte Angaben bleiben erhalten.</p>
-      {FUNKTIONEN.map((f) => (
+      {FUNKTIONEN.filter((f) => !f.ansicht).map((f) => (
         <label key={f.value} className="flex items-start gap-3">
           <input type="checkbox" className="mt-1" checked={Boolean(an[f.value])}
             onChange={(e) => { setAn({ ...an, [f.value]: e.target.checked }); onSpeichern({ funktionen: { [f.value]: e.target.checked } }); }} />
@@ -200,6 +201,17 @@ function ZusatzFelder({ konto, onSpeichern }) {
       ))}
       <FelderAusblenden konto={konto} onSpeichern={onSpeichern} />
     </section>
+    <section className="karte space-y-3 p-4" data-testid="konto-eintragen">
+      <h2 className="flex items-center gap-2 font-semibold"><Symbol name="plus" className="size-5" />Ansicht & Eintragen</h2>
+      {FUNKTIONEN.filter((f) => f.ansicht).map((f) => (
+        <label key={f.value} className="flex items-start gap-3">
+          <input type="checkbox" className="mt-1" checked={Boolean(an[f.value])}
+            onChange={(e) => { setAn({ ...an, [f.value]: e.target.checked }); onSpeichern({ funktionen: { [f.value]: e.target.checked } }); }} />
+          <span><span className="font-medium">{f.label}</span><span className="block text-sm text-leise">{f.beschreibung}</span></span>
+        </label>
+      ))}
+    </section>
+    </>
   );
 }
 

@@ -19,7 +19,7 @@ after(async () => { await server.stoppe(); });
 
 test('Typ, Kategorien und Verpackung sind definiert', () => {
   assert.deepEqual(ARTIKELTYPEN.find((t) => t.value === 'merch'), { value: 'merch', label: 'Merch', mehrzahl: 'Merch', icon: '🧸', beschreibung: 'Merch & Sammlerstücke' });
-  assert.deepEqual(MERCH_KATEGORIEN.map((k) => k.value), ['spielfigur', 'karte', 'figur', 'buch', 'musik', 'kleidung', 'promo']);
+  assert.deepEqual(MERCH_KATEGORIEN.map((k) => k.value), ['spielfigur', 'karte', 'figur', 'buch', 'musik', 'steelbook', 'kleidung', 'promo']);
   assert.equal(merchVerpackung({ zustand: 'neu_ovp', vollstaendigkeit: 'cib' }), 'ungeoeffnet');
   assert.equal(merchVerpackung({ zustand: 'gut', vollstaendigkeit: 'cib' }), 'geoeffnet');
   assert.equal(merchVerpackung({ zustand: 'gut', vollstaendigkeit: 'nur_geraet' }), 'lose');

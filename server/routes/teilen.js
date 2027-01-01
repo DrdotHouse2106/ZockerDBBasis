@@ -5,6 +5,7 @@ import { ARTIKELTYPEN, REGIONEN, ZUSTAENDE, VOLLSTAENDIGKEITEN, beschriftung, av
 import { APP_START, appLink } from '../../shared/seo.js';
 import { MARKE } from '../../shared/marke.js';
 import { esc, CSS } from '../html.js';
+import { exemplarCoverSql } from '../services/cover.js';
 
 const euro = (n) => Number(n).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 const zahl = (n) => Number(n).toLocaleString('de-DE');
@@ -46,7 +47,7 @@ export function teilenRouter({ db, erweiterungen, konfiguration }) {
       CASE WHEN k.status = 'freigegeben' THEN k.id END AS katalog_id,
       CASE WHEN k.status = 'freigegeben' THEN k.titel END AS katalog_titel,
       CASE WHEN k.status = 'freigegeben' THEN k.typ END AS katalog_typ,
-      CASE WHEN k.status = 'freigegeben' THEN k.cover_url END AS cover_url,
+      CASE WHEN k.status = 'freigegeben' THEN ${exemplarCoverSql('a', 'k')} END AS cover_url,
       p.kurz AS plattform_kurz, p.name AS plattform_name, v.bezeichnung AS variante
     FROM artikel a LEFT JOIN katalog k ON k.id = a.katalog_id LEFT JOIN plattformen p ON p.id = a.plattform_id
     LEFT JOIN katalog_varianten v ON v.id = a.variante_id AND v.status = 'freigegeben'

@@ -36,6 +36,17 @@ test('Händler-Produktnamen werden zu Suchbegriffen bereinigt', () => {
   assert.equal(bereinigeProduktname('Bethesda Softworks Ps4 The Elder Scrolls Online'), 'The Elder Scrolls Online');
 });
 
+test('Xbox-Händlerkürzel: „Xb-one“, „Ed.“, XSRX', () => {
+  const gears = 'Xb-one-gears Of War Ultimate Ed. Xb-one Hd Remastered [de-version]-xbox';
+  assert.equal(bereinigeProduktname(gears), 'gears Of War Ultimate Edition Hd Remastered');
+  assert.ok(suchbegriffe(gears).includes('gears Of War Ultimate Edition'));
+  assert.equal(plattformImNamen(gears), 'Xbox One');
+  assert.equal(plattformImNamen('Microsoft Xbox - Halo 5 Xbox One'), 'Xbox One', 'die genauere Angabe zählt');
+  assert.equal(plattformImNamen('Halo 2 Xbox'), 'Xbox');
+  assert.deepEqual([bereinigeProduktname('Resident Evil 4 Remake XSRX'), plattformImNamen('Resident Evil 4 Remake XSRX')], ['Resident Evil 4 Remake', 'Xbox Series X']);
+  assert.deepEqual([bereinigeProduktname('Tom Clancys The Division 2 XB-One'), plattformImNamen('Fable 2 X360')], ['Tom Clancys The Division 2', 'Xbox 360']);
+});
+
 test('Barcodes werden normalisiert und geprüft', () => {
   assert.equal(normalisiereBarcode('4 005209 101123'), '4005209101123');
   assert.equal(normalisiereBarcode('12345'), null);

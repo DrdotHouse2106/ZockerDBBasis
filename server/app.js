@@ -67,6 +67,7 @@ import { avatarRouter } from './routes/avatar.js';
 import { erstelleFreistellDienst } from './services/freistellen.js';
 import { adminRouter } from './routes/admin.js';
 import { plattformenRouter } from './routes/plattformen.js';
+import { erstelleMessung } from './services/messung.js';
 
 const { version } = JSON.parse(fs.readFileSync(path.join(PROJEKT_WURZEL, 'package.json'), 'utf8'));
 // Stand des Docker-Images (Commit und Bauzeit), leer bei einer Installation ohne Docker
@@ -138,8 +139,9 @@ export function erstelleApp(konfiguration, { db = oeffneDatenbank(konfiguration.
   erweiterungen.an('dateien.zugriff', (b, datei) => lieferumfang.darfSehen(b, datei));
   erweiterungen.an('dateien.benutzer', (benutzerId) => lieferumfang.dateienVon(benutzerId));
   const zustandserinnerung = erstelleZustandserinnerung(db, { benachrichtigungen });
+  const messung = erstelleMessung();
   const kontext = {
-    db, cache, igdb, barcode, zentrale, katalog, konten, dateien, speicher, plattformen, einstellungen, sicherung, aktualisierung, neuigkeiten, mail, kontoMail, freistellen, kontoLoeschung,
+    db, cache, messung, igdb, barcode, zentrale, katalog, konten, dateien, speicher, plattformen, einstellungen, sicherung, aktualisierung, neuigkeiten, mail, kontoMail, freistellen, kontoLoeschung,
     benachrichtigungen, sync, konvolute, vorschlaege, ideen, steam, serien, nachzuordnung, verleih, wartung, lieferumfang, zustandserinnerung, captcha, konfiguration, version, build, schluessel, erweiterungen, module: MODULE.map((m) => m.name),
   };
   // Zusatzmodule legen ihre Dienste im Kontext ab und registrieren sich an den Andockpunkten
@@ -163,6 +165,7 @@ export function erstelleApp(konfiguration, { db = oeffneDatenbank(konfiguration.
 
   const app = express();
   app.disable('x-powered-by');
+  app.use(messung.middleware);
   if (konfiguration.vertrauteProxies) {
     const wert = konfiguration.vertrauteProxies;
     app.set('trust proxy', /^\d+$/.test(wert) ? Number(wert) : wert);

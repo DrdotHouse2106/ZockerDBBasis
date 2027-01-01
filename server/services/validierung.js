@@ -13,6 +13,7 @@ const TEXTFELDER = {
   titel: 200,
   plattform: 100,
   barcode: 20,
+  barcode2: 20,
   cover_url: 1000,
   farbe: 100,
   edition: 200,
@@ -76,9 +77,10 @@ export function pruefeArtikel(eingabe, teilweise = false) {
     fehler.cover_url = 'Die Bildadresse muss mit http:// oder https:// beginnen.';
   }
 
-  if (daten.barcode) {
-    daten.barcode = daten.barcode.replace(/\D/g, '');
-    if (![8, 12, 13, 14].includes(daten.barcode.length)) fehler.barcode = 'Ungültiger Barcode (EAN-8, UPC-A, EAN-13 oder GTIN-14).';
+  for (const feld of ['barcode', 'barcode2']) {
+    if (!daten[feld]) continue;
+    daten[feld] = daten[feld].replace(/\D/g, '');
+    if (![8, 12, 13, 14].includes(daten[feld].length)) fehler[feld] = 'Ungültiger Barcode (EAN-8, UPC-A, EAN-13 oder GTIN-14).';
   }
 
   for (const feld of AUSWAHLFELDER) {
@@ -182,6 +184,7 @@ export function pruefeArtikel(eingabe, teilweise = false) {
 
   // Merch: Kategorie nur bei diesem Typ; „gehört zu“ = Katalogeintrag eines Spiels (ob sichtbar, prüft die Route)
   if (daten.typ !== undefined && daten.typ !== 'merch') Object.assign(daten, { merch_kategorie: null, spiel_katalog_id: null });
+  if (daten.typ === 'merch') daten.region = null; // Merch hat keine Region (das Formular blendet sie aus, schickt aber die Voreinstellung)
   if ((!teilweise || hat('spiel_katalog_id')) && daten.spiel_katalog_id === undefined) {
     const id = eingabe.spiel_katalog_id === '' || eingabe.spiel_katalog_id == null ? null : Number(eingabe.spiel_katalog_id);
     if (id !== null && !Number.isInteger(id)) fehler.spiel_katalog_id = 'Ungültiger Katalogeintrag.';

@@ -26,6 +26,7 @@ const konfiguration = ladeKonfiguration({
   REGISTRATIONS_PER_HOUR: '1000',
   CAPTCHA_PROVIDER: 'aus',
   MARKET_MIN_ACCOUNT_DAYS: '0',
+  MARKET_PACKAGES_ENABLED: 'ja', MARKET_API_ENABLED: 'ja', STORAGE_PACKAGES_ENABLED: 'ja', // im Betrieb vorerst aus
   ZOCKERDB_CENTRAL: 'aus', // Browser-Tests (auch die Basis-Variante in der CI) melden sich nie bei zockerdb.de an
 });
 const { app } = erstelleApp(konfiguration, { db: oeffneDatenbank(konfiguration.datenbankPfad) });

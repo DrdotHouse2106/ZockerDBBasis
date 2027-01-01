@@ -4,7 +4,7 @@ import { istModerator } from '../../shared/konstanten.js';
 import { ValidierungsFehler } from '../services/validierung.js';
 import { plattformZuObjekt } from '../services/plattformen.js';
 
-export function plattformenRouter({ db, plattformen }) {
+export function plattformenRouter({ db, plattformen, vorschlaege }) {
   const router = Router();
   router.use((req, res, next) => (istModerator(req.benutzer) ? next() : res.status(403).json({ fehler: 'Nur für das Moderationsteam.' })));
 
@@ -32,6 +32,7 @@ export function plattformenRouter({ db, plattformen }) {
       VALUES (@name, @kurz, @hersteller, @typ, @erscheinungsjahr, @aliase, COALESCE(@standard, 0)) RETURNING *`).get(d);
     plattformen.indexNeuLaden();
     plattformen.verknuepfeNachNamen(p.id, [p.name, ...JSON.parse(p.aliase)]);
+    vorschlaege?.konsolenEintrag(p);
     res.status(201).json(plattformZuObjekt(p));
   });
 

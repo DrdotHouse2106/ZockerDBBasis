@@ -230,6 +230,8 @@ export const api = {
   lagerortSetzen: (ids, { ort, regal, fach }) => anfrage('/api/artikel/lagerort', { methode: 'POST', daten: { ids, ort, regal, fach } }),
   wartung: (id) => anfrage(`/api/artikel/${id}/wartung`),
   wartungNeu: (id, daten) => anfrage(`/api/artikel/${id}/wartung`, { methode: 'POST', daten }),
+  wartungBehoben: (wid, daten) => anfrage(`/api/artikel/wartung/${wid}/behoben`, { methode: 'POST', daten }),
+  werkstatt: () => anfrage('/api/artikel/werkstatt'),
   wartungLoeschen: (wid) => anfrage(`/api/artikel/wartung/${wid}`, { methode: 'DELETE' }),
   wartungsmerkmale: (katalogId) => anfrage(`/api/katalog/${katalogId}/wartungsmerkmale`),
   wartungsmerkmaleSetzen: (katalogId, daten) => anfrage(`/api/katalog/${katalogId}/wartungsmerkmale`, { methode: 'PUT', daten }),
@@ -242,6 +244,7 @@ export const api = {
     return anfrage(`/api/artikel/${id}/bild`, { methode: 'POST', formular });
   },
   bildEntfernen: (id) => anfrage(`/api/artikel/${id}/bild`, { methode: 'DELETE' }),
+  bildAusFoto: (id, medienId) => anfrage(`/api/artikel/${id}/bild-aus-foto`, { methode: 'POST', daten: { medien_id: medienId } }),
   artikelKatalogWaehlen: (id, katalogId) => anfrage(`/api/artikel/${id}/katalog`, { methode: 'POST', daten: { katalog_id: katalogId } }),
   katalogSuche: (q, typ, signal, { online, seite } = {}) => anfrage(`/api/katalog/suche${abfrage({ q, typ, online: online ? 1 : undefined, seite: seite || undefined })}`, { signal }),
   katalogBarcode: (code) => anfrage(`/api/katalog/barcode/${encodeURIComponent(code)}`),
@@ -281,6 +284,7 @@ export const api = {
   benachrichtigungLoeschen: (id) => anfrage(`/api/benachrichtigungen/${id}`, { methode: 'DELETE' }),
   freigabeSetzen: (daten) => anfrage('/api/konto/freigabe', { methode: 'POST', daten }),
   freigabeBeenden: () => anfrage('/api/konto/freigabe', { methode: 'DELETE' }),
+  adminMessungZuruecksetzen: () => anfrage('/api/admin/messung/zuruecksetzen', { methode: 'POST', daten: {} }),
   adminTestMail: (an) => anfrage('/api/admin/test-mail', { methode: 'POST', daten: { an } }),
   adminIgdbTest: () => anfrage('/api/admin/igdb/test', { methode: 'POST', daten: {} }),
   abmelden: () => anfrage('/api/auth/abmelden', { methode: 'POST', daten: {} }).finally(() => merkeToken(null)),
@@ -533,7 +537,7 @@ function filtereOffline(liste, filter) {
     && (!filter.spielstatus || a.spielstatus === filter.spielstatus)
     && (!filter.sprache || spracheTrifft(a.katalog_sprachen, filter.sprache))
     && (!filter.verliehen || a.verleih_id)
-    && (!q || [a.titel, a.plattform, a.edition, a.farbe, a.barcode].some((w) => String(w ?? '').toLowerCase().includes(q))));
+    && (!q || [a.titel, a.plattform, a.edition, a.farbe, a.barcode, a.barcode2].some((w) => String(w ?? '').toLowerCase().includes(q))));
   ergebnis.offline = true;
   return ergebnis;
 }

@@ -17,11 +17,16 @@ export async function keinQuerScrollen(page) {
   expect(breiten.inhalt, 'Seite scrollt horizontal').toBeLessThanOrEqual(breiten.fenster + 1);
 }
 
-/** Meldet an – gibt es das Konto noch nicht (z. B. bei einzeln gestarteten Tests), wird es angelegt. */
+/**
+ * Meldet an – gibt es das Konto noch nicht (z. B. bei einzeln gestarteten Tests), wird es angelegt. Neue Konten haben die
+ * Startfrage „einfach oder komplett?“ schon mit „komplett“ beantwortet (eigener Test beim Zusatzmodul: einfacher-modus.spec.js).
+ */
 export async function anmelden(page, benutzername) {
   let antwort = await page.request.post('/api/auth/anmelden', { data: { benutzername, passwort: PASSWORT } });
   if (!antwort.ok()) {
     antwort = await page.request.post('/api/auth/registrieren', { data: { benutzername, passwort: PASSWORT, bedingungen_akzeptiert: true } });
+    expect(antwort.ok()).toBeTruthy();
+    await page.request.put('/api/konto', { data: { touren: { startfrage: 'fertig' } } });
   }
   expect(antwort.ok()).toBeTruthy();
 }

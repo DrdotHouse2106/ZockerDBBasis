@@ -121,7 +121,7 @@ export async function merkeToken(neu) {
  */
 export async function verarbeiteAntwort(pfad, json) {
   if (!istApp || !json || typeof json !== 'object') return json;
-  if (/^\/api\/auth\/(anmelden|2fa|registrieren)$/.test(pfad) && json.angemeldet && json.token) {
+  if (/^\/api\/auth\/(anmelden|2fa|registrieren|demo)$/.test(pfad) && json.angemeldet && json.token) {
     await merkeToken(json.token);
     delete json.token;
   }

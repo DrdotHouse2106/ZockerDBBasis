@@ -11,6 +11,9 @@ export const ARTIKELTYPEN = [
   { value: 'merch', label: 'Merch', mehrzahl: 'Merch', icon: '🧸', beschreibung: 'Merch & Sammlerstücke' },
 ];
 
+/** Einfacher Modus (Konto → Ansicht & Eintragen): nur die Sammlung, ohne Zusatzfunktionen. */
+export const istEinfach = (benutzer) => Boolean(benutzer?.funktionen?.einfach);
+
 /** Kategorien für Merch (Spalte artikel.merch_kategorie). */
 export const MERCH_KATEGORIEN = [
   { value: 'spielfigur', label: 'Spielfiguren', beschreibung: 'Spielfiguren mit Funktion: Amiibo, Skylanders, Disney Infinity, LEGO Dimensions, Starlink' },
@@ -18,6 +21,7 @@ export const MERCH_KATEGORIEN = [
   { value: 'figur', label: 'Figuren & Statuen', beschreibung: 'Figuren, Statuen, Actionfiguren – ausdrücklich auch Funko Pop mit Spiele-Lizenz' },
   { value: 'buch', label: 'Bücher & Hefte', beschreibung: 'Lösungsbücher, Artbooks, Magazine' },
   { value: 'musik', label: 'Musik', beschreibung: 'Soundtracks auf CD oder Vinyl' },
+  { value: 'steelbook', label: 'Steelbooks & Verpackungen', beschreibung: 'Steelbooks ohne Spiel, leere Sammlerboxen und Schuber' },
   { value: 'kleidung', label: 'Kleidung & Accessoires', beschreibung: 'Shirts, Mützen, Taschen, Pins und mehr' },
   { value: 'promo', label: 'Werbung & Promo', beschreibung: 'Poster, Aufsteller, Händlermaterial' },
 ];
@@ -31,6 +35,11 @@ export const MERCH_VERPACKUNGEN = [
   { value: 'geoeffnet', label: 'OVP geöffnet' },
   { value: 'lose', label: 'Lose' },
 ];
+/** Einheitlicher Titel aus Kategorie und zugehörigem Spiel: „Far Cry Primal (Steelbook)“, „Wanted: Dead – Original Soundtrack“. */
+export function merchTitelVorschlag(kategorie, spiel) {
+  if (!spiel) return null;
+  return kategorie === 'steelbook' ? `${spiel} (Steelbook)` : kategorie === 'musik' ? `${spiel} – Original Soundtrack` : null;
+}
 /** Verpackung eines Merch-Exemplars aus Zustand und Vollständigkeit (null = keine Angabe). */
 export function merchVerpackung({ zustand, vollstaendigkeit } = {}) {
   if (vollstaendigkeit === 'nur_geraet') return 'lose';
@@ -242,11 +251,17 @@ export const FUNKTIONEN = [
   { value: 'lagerort', label: 'Lagerort', beschreibung: 'Ort → Regal/Schrank → Fach/Kiste je Exemplar, mit Übersicht und Filter.' },
   { value: 'wartung', label: 'Zustand & Wartung', beschreibung: 'Wartungsverlauf (Batterie, Recap, Laufwerk, Mods …) und Hinweise zum Batteriealter.' },
   { value: 'beilagen', label: 'Beilagen & Seriennummern', beschreibung: 'Checkliste der Beilagen und Abgleich der Seriennummer von Gerät und OVP.' },
+  // Keine Felder, sondern Ansicht und Art zu erfassen – im Konto unter „Ansicht & Eintragen“ statt bei den Zusatzfeldern
+  { value: 'einfach', label: 'Einfacher Modus', ansicht: true,
+    beschreibung: 'Nur deine Sammlung: Sammlung, Katalog, Statistik und Wert. Zusatzfunktionen wie Community, Feed, Erfolge und Kalender sind ausgeblendet – deine Daten bleiben, du kannst jederzeit zurückschalten.' },
+  { value: 'begleitet', label: 'Begleitetes Hinzufügen', ansicht: true,
+    beschreibung: 'Neue Einträge Schritt für Schritt: immer nur ein Feld, mit Erklärung, was hinein gehört und wie du es herausfindest. „Alle Felder auf einmal zeigen“ wechselt jederzeit zur gewohnten Liste.' },
 ];
 
 /** Beschriftung der beiden Zustände: Datenträger bzw. Gerät und Hülle bzw. OVP. */
-export const zustandBeschriftung = (typ) => (typ === 'spiel'
+export const zustandBeschriftung = (typ, merchKategorie = null) => (typ === 'spiel'
   ? { traeger: 'Zustand Disc / Modul', ovp: 'Zustand Hülle / OVP' }
+  : typ === 'merch' && merchKategorie === 'steelbook' ? { traeger: 'Zustand Steelbook', ovp: 'Zustand Folie / Umverpackung' }
   : typ === 'merch' ? { traeger: 'Zustand Figur / Artikel', ovp: 'Zustand Verpackung (Box, Blister)' }
     : { traeger: 'Zustand Gerät', ovp: 'Zustand OVP' });
 
@@ -342,6 +357,8 @@ export const WARTUNGSARTEN = [
   { value: 'mod', label: 'Mod/Umbau', icon: '🔧' },
   { value: 'reparatur', label: 'Reparatur', icon: '🛠️' },
   { value: 'sonstiges', label: 'Sonstiges', icon: '📝' },
+  // Offener Defekt (Werkstatt) – wird beim Beheben zu einem der Einträge oben
+  { value: 'defekt', label: 'Defekt / offen', icon: '⚠️', offen: true },
 ];
 
 // Standardwerte je Plattform (Kurzname) und Artikeltyp: true = hat das Merkmal, null = je nach Titel (wird angeboten),
@@ -406,13 +423,15 @@ export const BEILAGEN = {
     { value: 'anleitung', label: 'Anleitung' },
     { value: 'kabel', label: 'Kabel' },
   ],
-  // Merch: Sockel, Zertifikat und Karte/Code (z. B. Amiibo-Karten) statt Inlay und Datenträger
+  // Merch: Sockel, Zertifikat und Karte/Code (z. B. Amiibo-Karten) statt Inlay und Datenträger; Booklet und Extras z. B. bei Soundtracks
   merch: [
     { value: 'ovp', label: 'OVP / Karton' },
     { value: 'sockel', label: 'Sockel' },
     { value: 'zertifikat', label: 'Zertifikat' },
     { value: 'karte_code', label: 'Karte / Code' },
     { value: 'anleitung', label: 'Anleitung' },
+    { value: 'booklet', label: 'Booklet / Trackliste' },
+    { value: 'extras', label: 'Pins, Magnete, Sticker & weitere Extras' },
   ],
 };
 
@@ -657,7 +676,7 @@ export const MEDIENARTEN = [
   { value: 'foto_beilagen', label: 'Foto: Beilagen (was drin ist)', kurz: 'Beilagen', slug: 'beilagen', foto: true },
   { value: 'foto_steelbook', label: 'Foto: Steelbook', kurz: 'Steelbook', slug: 'steelbook', foto: true },
   { value: 'foto_geraet', label: 'Foto: Gerät', kurz: 'Gerät', slug: 'geraet', foto: true },
-  { value: 'foto_figur', label: 'Foto: Figur / Artikel selbst', kurz: 'Figur', slug: 'figur', foto: true },
+  { value: 'foto_figur', label: 'Foto: Figur / Artikel selbst', kurz: 'Figur / Artikel', slug: 'figur', foto: true },
   { value: 'foto_karte_vorne', label: 'Foto: Karte vorne', kurz: 'Karte vorne', slug: 'karte-vorne', foto: true },
   { value: 'foto_karte_hinten', label: 'Foto: Karte Rückseite', kurz: 'Karte Rückseite', slug: 'karte-hinten', foto: true },
   { value: 'foto_detail', label: 'Foto: Detail (Typenschild, Anschlüsse …)', kurz: 'Detail', slug: 'detail', foto: true },
@@ -709,8 +728,12 @@ export function gesuchteFotos(typ, plattform = null, { versiegelt = false, beila
     if (versiegelt) return ['foto_vorne', 'foto_hinten'];
     // Sammelkarten (z. B. amiibo-Karten): nur die Vorderseite – die Rückseite ist meist bei allen Karten gleich (Foto davon bleibt möglich).
     // Detailfotos sind bei Figuren freiwillig (möglich, aber nicht gesucht)
+    // Steelbooks und leere Boxen sind selbst die Verpackung: nur vorne und hinten (das vordere Foto wird auch zum Titelbild)
+    if (merchKategorie === 'steelbook') return ['foto_vorne', 'foto_hinten', ...(beilageVorhanden(beilagen?.anleitung) || hatExtraBeilagen({ ...beilagen, sockel: false }) ? ['foto_beilagen'] : [])];
     const selbst = merchKategorie === 'karte' ? ['foto_karte_vorne'] : ['foto_figur'];
-    return mitVerpackung ? [...selbst, 'foto_vorne', 'foto_hinten'] : selbst;
+    // Alle Beilagen (Anleitung, Booklet, Karten, Magnet …) zusammen auf einem Foto; der Sockel gehört zur Figur
+    const mitBeilagen = beilageVorhanden(beilagen?.anleitung) || hatExtraBeilagen({ ...beilagen, sockel: false });
+    return [...selbst, ...(mitVerpackung ? ['foto_vorne', 'foto_hinten'] : []), ...(mitBeilagen ? ['foto_beilagen'] : [])];
   }
   if (versiegelt) return ['foto_vorne'];
   if (typ === 'konsole') return ['foto_geraet', 'foto_vorne', 'foto_detail'];

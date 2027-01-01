@@ -1,5 +1,6 @@
+import fs from 'node:fs';
 import path from 'node:path';
-import { exemplarCoverSql } from '../services/cover.js';
+import { exemplarCoverSql, fotoDateiSql } from '../services/cover.js';
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import multer from 'multer';
@@ -27,7 +28,7 @@ const FELDER = [
   'plattform_id', 'variante_id', 'herkunft', 'konvolut_id', 'bestand', 'abgang_am', 'verkaufspreis', 'digital_quelle', 'spielstatus', 'durchgespielt_am', 'spielzeit_minuten',
   'lagerort_ort', 'lagerort_regal', 'lagerort_fach', 'beilagen', 'seriennummer_ovp', 'privat', 'zustand_ovp',
   'neupreis', 'erstkauf_datum', 'erstkauf_quelle', 'kauf_quelle', 'beilagen_notiz', 'drucknummer', 'zustand_inlay', 'inlay_maengel',
-  'merch_kategorie', 'spiel_katalog_id',
+  'merch_kategorie', 'spiel_katalog_id', 'barcode2',
 ];
 
 export function artikelZuObjekt(zeile) {
@@ -198,7 +199,7 @@ export function artikelRouter({ db, katalog, konfiguration, dateien, plattformen
       const nummer = q.toUpperCase().replace(/[-\s/]/g, '').replace(/[\\%_]/g, (z) => `\\${z}`);
       parameter.qn = nummer.length >= 4 ? `%${nummer}%` : '\u0000';
       const normiert = (f) => `upper(replace(replace(replace(COALESCE(a.${f}, ''), '-', ''), ' ', ''), '/', '')) LIKE @qn ESCAPE '\\'`;
-      bedingungen.push(`(${['titel', 'plattform', 'edition', 'farbe', 'modellnummer', 'drucknummer', 'seriennummer', 'seriennummer_ovp', 'notizen', 'barcode', 'lagerort_ort', 'lagerort_regal', 'lagerort_fach']
+      bedingungen.push(`(${['titel', 'plattform', 'edition', 'farbe', 'modellnummer', 'drucknummer', 'seriennummer', 'seriennummer_ovp', 'notizen', 'barcode', 'barcode2', 'lagerort_ort', 'lagerort_regal', 'lagerort_fach']
         .map((f) => `a.${f} LIKE @q ESCAPE '\\'`).join(' OR ')} OR sk.titel LIKE @q ESCAPE '\\' OR ser.name LIKE @q ESCAPE '\\' OR ser_ue.name LIKE @q ESCAPE '\\' OR ${['modellnummer', 'drucknummer', 'seriennummer', 'seriennummer_ovp'].map(normiert).join(' OR ')}
         OR (${woerterSql}))`);
     }
@@ -222,6 +223,9 @@ export function artikelRouter({ db, katalog, konfiguration, dateien, plattformen
   });
 
   // Lagerorte der eigenen Sammlung mit Anzahl (Übersicht und Vorschläge beim Eintragen)
+  // Werkstatt: offene Defekte, fehlende Netzteile/Kabel/Controller und die letzten Arbeiten über alle Exemplare
+  router.get('/werkstatt', (req, res) => res.json(wartung.werkstatt(req.benutzer.id)));
+
   router.get('/lagerorte', (req, res) => {
     res.json(db.prepare(`SELECT lagerort_ort AS ort, lagerort_regal AS regal, lagerort_fach AS fach, COUNT(*) AS anzahl, SUM(anzahl) AS stueck
       FROM artikel WHERE benutzer_id = ? AND bestand = 'besitz' AND lagerort_ort IS NOT NULL
@@ -267,8 +271,23 @@ export function artikelRouter({ db, katalog, konfiguration, dateien, plattformen
     daten.herkunft ??= 'konvolut';
   }
 
+  /**
+   * Merch am Katalogeintrag eines Spiels (z. B. erst „Spiel“ gewählt, dann auf „Merch“ umgestellt): Das Spiel wird zu „gehört zu“,
+   * der Merch-Artikel bekommt einen eigenen Eintrag – sonst landen seine Fotos als Cover beim Spiel.
+   */
+  function merchVomSpielLoesen(daten, vorhanden = null) {
+    const typ = daten.typ ?? vorhanden?.typ;
+    const katalogId = daten.katalog_id ?? vorhanden?.katalog_id;
+    if (typ !== 'merch' || !katalogId) return;
+    const k = db.prepare('SELECT typ FROM katalog WHERE id = ?').get(katalogId);
+    if (!k || k.typ === 'merch') return;
+    if (k.typ === 'spiel' && !(daten.spiel_katalog_id ?? vorhanden?.spiel_katalog_id)) daten.spiel_katalog_id = katalogId;
+    daten.katalog_id = null;
+  }
+
   router.post('/', (req, res) => {
     const daten = pruefeArtikel(req.body);
+    merchVomSpielLoesen(daten);
     pruefeKatalog(daten.katalog_id, req);
     pruefeSpielKatalog(daten.spiel_katalog_id, req);
     pruefeKonvolut(daten, req);
@@ -283,7 +302,7 @@ export function artikelRouter({ db, katalog, konfiguration, dateien, plattformen
         }, req.benutzer, { einreichen: Boolean(req.body?.katalog_einreichen), veroeffentlichen: Boolean(req.body?.katalog_veroeffentlichen) }).id;
       }
       const { id: neueId } = einfuegen.get({ ...daten, benutzer_id: req.benutzer.id });
-      if (daten.barcode) katalog.verknuepfeBarcode(daten.barcode, daten.katalog_id, req.benutzer.id, daten.plattform_id);
+      for (const code of [daten.barcode, daten.barcode2]) if (code) katalog.verknuepfeBarcode(code, daten.katalog_id, req.benutzer.id, daten.plattform_id, daten);
       return neueId;
     })();
     // Im Konvolut ohne eigenen Preis: Anteil am Gesamtpreis
@@ -323,6 +342,7 @@ export function artikelRouter({ db, katalog, konfiguration, dateien, plattformen
       const bestand = bestandFuerVollstaendigkeit(daten.vollstaendigkeit, vorhanden.bestand);
       if (bestand !== vorhanden.bestand) daten.bestand = bestand;
     }
+    merchVomSpielLoesen(daten, vorhanden);
     if (daten.katalog_id) pruefeKatalog(daten.katalog_id, req);
     pruefeSpielKatalog(daten.spiel_katalog_id, req);
     pruefeKonvolut(daten, req);
@@ -332,26 +352,44 @@ export function artikelRouter({ db, katalog, konfiguration, dateien, plattformen
     if (daten.variante_id) pruefeVariante(daten.variante_id, daten.katalog_id ?? vorhanden.katalog_id, req);
     const felder = Object.keys(daten);
     if (felder.length) {
+      let zuPruefen = [];
       db.transaction(() => {
         // Anderer Katalogeintrag: die eigene Barcode-Zuordnung zum alten Eintrag entfällt (sonst führt der nächste Scan wieder dorthin)
-        if (daten.katalog_id && vorhanden.katalog_id && daten.katalog_id !== vorhanden.katalog_id && vorhanden.barcode) {
-          katalog.entferneBarcodeZuordnung(vorhanden.barcode, vorhanden.katalog_id, req.benutzer.id);
+        if (daten.katalog_id && vorhanden.katalog_id && daten.katalog_id !== vorhanden.katalog_id) {
+          for (const code of [vorhanden.barcode, vorhanden.barcode2]) if (code) katalog.entferneBarcodeZuordnung(code, vorhanden.katalog_id, req.benutzer.id);
         }
         db.prepare(
           `UPDATE artikel SET ${felder.map((f) => `${f} = @${f}`).join(', ')}, aktualisiert_am = datetime('now') WHERE id = @id`,
         ).run({ ...daten, id: vorhanden.id });
-        const barcode = daten.barcode ?? vorhanden.barcode;
+        if (daten.katalog_id) zuPruefen = katalog.fotosMitnehmen(vorhanden, daten.katalog_id, req.benutzer);
+        // Fotos tragen die Region des Exemplars (z. B. als Cover dieser Region): mitziehen, von Hand geänderte bleiben
+        if (Object.hasOwn(daten, 'region') && (daten.region ?? null) !== (vorhanden.region ?? null)) {
+          db.prepare('UPDATE medien SET region = ? WHERE artikel_id = ? AND region IS ?').run(daten.region ?? null, vorhanden.id, vorhanden.region ?? null);
+        }
+        // Ebenso die Fassung (sonst gelten die Fotos als solche der Erstauflage und fehlen in der Checkliste)
+        if (Object.hasOwn(daten, 'edition')) zuPruefen = [...new Set([...zuPruefen, ...katalog.fassungAnFotos(vorhanden, daten.edition, req.benutzer)])];
         const katalogId = daten.katalog_id ?? vorhanden.katalog_id;
-        if (barcode && katalogId) katalog.verknuepfeBarcode(barcode, katalogId, req.benutzer.id, daten.plattform_id ?? vorhanden.plattform_id);
+        const nachher = { ...vorhanden, ...daten }; // Region, Variante und Fassung lernt der Barcode mit
+        for (const feld of ['barcode', 'barcode2']) {
+          if (nachher[feld] && katalogId) katalog.verknuepfeBarcode(nachher[feld], katalogId, req.benutzer.id, nachher.plattform_id, nachher);
+        }
       })();
+      meldeFotos(zuPruefen);
     }
     for (const k of new Set([vorhanden.konvolut_id, daten.konvolut_id].filter(Boolean))) konvolute.aufteilen(k);
     res.json(artikelZuObjekt(perId.get(vorhanden.id, req.benutzer.id)));
   });
 
+  /** Mitgezogene Fotos, die am neuen Katalogeintrag erneut geprüft werden (Andockpunkt „medien.eingereicht“). */
+  const meldeFotos = (ids) => {
+    for (const id of ids) for (const fn of erweiterungen?.alle('medien.eingereicht') ?? []) {
+      try { fn(id); } catch (e) { console.warn('[medien.eingereicht]', e.message); }
+    }
+  };
+
   /**
-   * „Anderen Katalogeintrag wählen“ am eigenen Exemplar: setzt katalog_id (die Ausgabe wird zurückgesetzt), ersetzt die eigene Barcode-
-   * Zuordnung und löscht den bisherigen eigenen privaten Eintrag, wenn ihn nichts mehr braucht.
+   * „Anderen Katalogeintrag wählen“ am eigenen Exemplar: setzt katalog_id (die Ausgabe wird zurückgesetzt), nimmt die Fotos des
+   * Exemplars mit, ersetzt die eigene Barcode-Zuordnung und löscht den bisherigen eigenen privaten Eintrag, wenn ihn nichts mehr braucht.
    */
   router.post('/:id/katalog', (req, res) => {
     const vorhanden = holeOder404(req, res);
@@ -362,14 +400,17 @@ export function artikelRouter({ db, katalog, konfiguration, dateien, plattformen
     const alt = vorhanden.katalog_id;
     let geloescht = false;
     if (neu !== alt) {
+      let zuPruefen = [];
       db.transaction(() => {
         db.prepare("UPDATE artikel SET katalog_id = ?, variante_id = NULL, aktualisiert_am = datetime('now') WHERE id = ?").run(neu, vorhanden.id);
-        if (vorhanden.barcode) {
-          if (alt) katalog.entferneBarcodeZuordnung(vorhanden.barcode, alt, req.benutzer.id);
-          katalog.verknuepfeBarcode(vorhanden.barcode, neu, req.benutzer.id, vorhanden.plattform_id);
+        zuPruefen = katalog.fotosMitnehmen(vorhanden, neu, req.benutzer);
+        for (const code of [vorhanden.barcode, vorhanden.barcode2].filter(Boolean)) {
+          if (alt) katalog.entferneBarcodeZuordnung(code, alt, req.benutzer.id);
+          katalog.verknuepfeBarcode(code, neu, req.benutzer.id, vorhanden.plattform_id, { region: vorhanden.region, edition: vorhanden.edition });
         }
         if (alt) geloescht = katalog.loescheUngenutztenEigenen(alt, req.benutzer.id);
       })();
+      meldeFotos(zuPruefen);
       erweiterungen.melde('benutzer.geaendert', req.benutzer.id);
     }
     res.json({ artikel: artikelZuObjekt(perId.get(vorhanden.id, req.benutzer.id)), eigener_eintrag_geloescht: geloescht });
@@ -438,6 +479,12 @@ export function artikelRouter({ db, katalog, konfiguration, dateien, plattformen
     erweiterungen.melde('benutzer.geaendert', req.benutzer.id);
     res.status(201).json(wartung.info(vorhanden));
   });
+  router.post('/wartung/:wid/behoben', (req, res) => {
+    const artikelId = wartung.behebe(req.benutzer.id, req.params.wid, req.body ?? {});
+    if (!artikelId) return res.status(404).json({ fehler: 'Offener Defekt nicht gefunden.' });
+    erweiterungen.melde('benutzer.geaendert', req.benutzer.id);
+    res.json(wartung.info(perId.get(artikelId, req.benutzer.id)));
+  });
   router.delete('/wartung/:wid', (req, res) => {
     if (!wartung.loesche(req.benutzer.id, req.params.wid)) return res.status(404).json({ fehler: 'Eintrag nicht gefunden.' });
     res.status(204).end();
@@ -460,6 +507,8 @@ export function artikelRouter({ db, katalog, konfiguration, dateien, plattformen
     if (!vorhanden || konflikt(req, res, vorhanden)) return;
     loeschen.run(vorhanden.id);
     if (vorhanden.konvolut_id) konvolute.aufteilen(vorhanden.konvolut_id);
+    // Das Beispiel aus der Tour nimmt seinen eigenen, privaten Katalogeintrag mit (bewusst angelegte eigene Einträge bleiben)
+    if (vorhanden.katalog_id && / \(Beispiel\)$/.test(vorhanden.titel)) katalog.loescheUngenutztenEigenen(vorhanden.katalog_id, req.benutzer.id);
     bildEntfernen(vorhanden.bild_datei);
     res.status(204).end();
   });
@@ -487,6 +536,28 @@ export function artikelRouter({ db, katalog, konfiguration, dateien, plattformen
     }
     try {
       // Das bisherige Foto wird ersetzt und zählt daher nicht mit
+      speicher.pruefe(req.benutzer.id, groesse, { abzueglich: vorhanden.bild_datei ? vorhanden.bild_groesse ?? 0 : 0 });
+    } catch (fehler) {
+      bildEntfernen(datei);
+      throw fehler;
+    }
+    db.prepare("UPDATE artikel SET bild_datei = ?, bild_groesse = ?, sync_bild_hash = NULL, aktualisiert_am = datetime('now') WHERE id = ?")
+      .run(datei, groesse, vorhanden.id);
+    bildEntfernen(vorhanden.bild_datei);
+    res.json(artikelZuObjekt(perId.get(vorhanden.id, req.benutzer.id)));
+  });
+
+  // Eigenes Foto des Exemplars als Titelbild: Kopie (das Foto bleibt unabhängig löschbar, das Titelbild folgt den Regeln des eigenen Fotos)
+  router.post('/:id/bild-aus-foto', (req, res) => {
+    const vorhanden = holeOder404(req, res);
+    if (!vorhanden) return;
+    const quelle = db.prepare(`SELECT ${fotoDateiSql('m', 'anzeige_datei', 'datei')} FROM medien m
+      WHERE m.id = ? AND m.artikel_id = ? AND m.benutzer_id = ? AND m.mime LIKE 'image/%'`).pluck().get(Number(req.body?.medien_id), vorhanden.id, req.benutzer.id);
+    if (!quelle) return res.status(404).json({ fehler: 'Foto nicht gefunden.' });
+    const datei = `${crypto.randomUUID()}${path.extname(quelle)}`;
+    fs.copyFileSync(dateien.pfadVon(quelle), dateien.pfadVon(datei));
+    const groesse = fs.statSync(dateien.pfadVon(datei)).size;
+    try {
       speicher.pruefe(req.benutzer.id, groesse, { abzueglich: vorhanden.bild_datei ? vorhanden.bild_groesse ?? 0 : 0 });
     } catch (fehler) {
       bildEntfernen(datei);

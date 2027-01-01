@@ -143,3 +143,93 @@ test('Umbenennen: der bisherige Titel steht in weitere_titel, wird gesucht und a
     assert.deepEqual(JSON.parse(db.prepare('SELECT weitere_titel FROM katalog WHERE id = ?').pluck().get(igdb.id)), ['Erster Titel']);
   } finally { await server.stoppe(); }
 });
+
+test('Anderer Katalogeintrag: Fotos des Exemplars ziehen mit, Freigegebenes wird erneut geprüft, Zurückgebliebenes holt die Migration nach', async () => {
+  const server = await starteTestServer();
+  try {
+    const { db, kontext } = server;
+    const chef = await server.registriere('chef');
+    const anna = await server.registriere('anna');
+    const idVon = (n) => db.prepare('SELECT id FROM benutzer WHERE benutzername = ?').pluck().get(n);
+    const eintrag = async (titel) => (await post(chef, '/api/katalog', { typ: 'spiel', titel, veroeffentlichen: true })).json.id;
+    const [alt, neu, dritter] = [await eintrag('Feuerkelch GBA'), await eintrag('Feuerkelch GC'), await eintrag('Ganz anderes')];
+    const exemplar = async (c, katalogId) => (await post(c, '/api/artikel', { typ: 'spiel', titel: 'Feuerkelch', katalog_id: katalogId, plattform: 'Nintendo GameCube', region: 'pal_de' })).json.id;
+    let nr = 0;
+    const foto = (wer, artikelId, sichtbarkeit = 'freigegeben', region = 'pal_de') => db.prepare(`INSERT INTO medien
+      (katalog_id, benutzer_id, artikel_id, art, sichtbarkeit, oeffentlich_erlaubt, oeffentlich, region, datei, mime, groesse)
+      VALUES (?, ?, ?, 'foto_vorne', ?, 1, ?, ?, ?, 'image/webp', 1) RETURNING id`).pluck()
+      .get(alt, idVon(wer), artikelId, sichtbarkeit, sichtbarkeit === 'freigegeben' ? 1 : 0, region, `w${nr += 1}.webp`);
+    const stand = (id) => db.prepare('SELECT katalog_id, artikel_id, sichtbarkeit, oeffentlich FROM medien WHERE id = ?').get(id);
+    const gemeldet = [];
+    kontext.erweiterungen.an('medien.eingereicht', (id) => gemeldet.push(id));
+
+    // Zwei Exemplare: nur die Fotos des gewechselten ziehen um; ohne Zuordnung bleibt es mehrdeutig
+    const a1 = await exemplar(anna, alt);
+    const a2 = await exemplar(anna, alt);
+    const [frei, privat, anderes, ohne, fremd] = [foto('anna', a1), foto('anna', a1, 'privat'), foto('anna', a2), foto('anna', null), foto('chef', null)];
+    assert.equal((await post(anna, `/api/artikel/${a1}/katalog`, { katalog_id: neu })).status, 200);
+    assert.deepEqual(stand(frei), { katalog_id: neu, artikel_id: a1, sichtbarkeit: 'eingereicht', oeffentlich: 0 }, 'am neuen Eintrag erneut prüfen');
+    assert.deepEqual(stand(privat), { katalog_id: neu, artikel_id: a1, sichtbarkeit: 'privat', oeffentlich: 0 });
+    for (const id of [anderes, ohne, fremd]) assert.equal(stand(id).katalog_id, alt);
+    assert.deepEqual(gemeldet, [frei]);
+
+    // Letztes Exemplar über das Formular: auch ältere Fotos ohne Zuordnung, aber keine einer anderen Region
+    const britisch = foto('anna', null, 'privat', 'pal_uk');
+    assert.equal((await put(anna, `/api/artikel/${a2}`, { katalog_id: neu })).status, 200);
+    assert.deepEqual([anderes, ohne, britisch, fremd].map((id) => stand(id).katalog_id), [neu, neu, alt, alt]);
+    assert.equal(stand(ohne).artikel_id, a2);
+
+    // Moderation: eigene freigegebene Fotos bleiben freigegeben
+    const c1 = await exemplar(chef, alt);
+    const cf = foto('chef', c1);
+    await post(chef, `/api/artikel/${c1}/katalog`, { katalog_id: dritter });
+    assert.deepEqual(stand(cf), { katalog_id: dritter, artikel_id: c1, sichtbarkeit: 'freigegeben', oeffentlich: 1 });
+
+    // Früher zurückgebliebene Fotos: letzte Migration noch einmal
+    const { fotosNachziehen } = await import('../server/db.js');
+    const [liegen, chefLiegen] = [foto('anna', a1), foto('chef', c1)];
+    fotosNachziehen(db);
+    assert.deepEqual(stand(liegen), { katalog_id: neu, artikel_id: a1, sichtbarkeit: 'eingereicht', oeffentlich: 0 });
+    assert.deepEqual(stand(chefLiegen), { katalog_id: dritter, artikel_id: c1, sichtbarkeit: 'freigegeben', oeffentlich: 1 });
+    assert.equal(stand(britisch).katalog_id, alt);
+  } finally { await server.stoppe(); }
+});
+
+test('Fassung nachträglich eingetragen: Fotos des Exemplars ziehen mit, eigene Angaben am Foto bleiben', async () => {
+  const server = await starteTestServer();
+  try {
+    const { db } = server;
+    const { fotoFassungNachtragen } = await import('../server/db.js');
+    const chef = await server.registriere('chef');
+    const anna = await server.registriere('anna');
+    const k = (await post(chef, '/api/katalog', { typ: 'spiel', titel: 'Agents of Mayhem', veroeffentlichen: true })).json.id;
+    const exemplar = async (c) => (await post(c, '/api/artikel', { typ: 'spiel', titel: 'Agents', katalog_id: k, plattform: 'PlayStation 4' })).json.id;
+    let nr = 0;
+    const foto = (wer, artikelId, sichtbarkeit, edition = null) => db.prepare(`INSERT INTO medien
+      (katalog_id, benutzer_id, artikel_id, art, sichtbarkeit, oeffentlich_erlaubt, oeffentlich, edition, datei, mime, groesse)
+      VALUES (?, (SELECT id FROM benutzer WHERE benutzername = ?), ?, 'foto_vorne', ?, 1, ?, ?, ?, 'image/webp', 1) RETURNING id`).pluck()
+      .get(k, wer, artikelId, sichtbarkeit, sichtbarkeit === 'freigegeben' ? 1 : 0, edition, `e${nr += 1}.webp`);
+    const stand = (id) => { const m = db.prepare('SELECT edition, sichtbarkeit, oeffentlich FROM medien WHERE id = ?').get(id); return [m.edition, m.sichtbarkeit, m.oeffentlich]; };
+
+    const a = await exemplar(anna);
+    const [frei, privat, eigen] = [foto('anna', a, 'freigegeben'), foto('anna', a, 'privat'), foto('anna', a, 'privat', 'Platinum')];
+    assert.equal((await put(anna, `/api/artikel/${a}`, { edition: 'Day One Edition' })).status, 200);
+    assert.deepEqual(stand(frei), ['Day One Edition', 'eingereicht', 0], 'freier Text am freigegebenen Foto: erneut prüfen');
+    assert.deepEqual(stand(privat), ['Day One Edition', 'privat', 0]);
+    assert.deepEqual(stand(eigen), ['Platinum', 'privat', 0]);
+    await put(anna, `/api/artikel/${a}`, { edition: '' });
+    assert.equal(stand(privat)[0], null);
+
+    const c = await exemplar(chef);
+    const cf = foto('chef', c, 'freigegeben');
+    await put(chef, `/api/artikel/${c}`, { edition: 'Day One Edition' });
+    assert.deepEqual(stand(cf), ['Day One Edition', 'freigegeben', 1], 'Moderation: bleibt freigegeben');
+
+    // Bestand: Fotos ohne Fassung nachtragen, außer freigegebene normaler Benutzer
+    db.prepare("UPDATE artikel SET edition = 'Day One Edition' WHERE id = ?").run(a);
+    db.prepare('UPDATE medien SET edition = NULL').run();
+    db.prepare("UPDATE medien SET sichtbarkeit = 'freigegeben' WHERE id = ?").run(frei);
+    fotoFassungNachtragen(db);
+    assert.deepEqual([frei, privat, cf].map((id) => stand(id)[0]), [null, 'Day One Edition', 'Day One Edition']);
+  } finally { await server.stoppe(); }
+});

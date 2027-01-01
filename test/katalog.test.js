@@ -94,3 +94,32 @@ test('Varianten: freigegebene Liste + private Vorschläge, Exemplare je Variante
   assert.deepEqual(seite.varianten.map((v) => v.meine), [1, 1]);
 
 });
+
+test('Zweiter Barcode (Aufkleber): Scan findet Spiel und Exemplar über beide Codes', async () => {
+  const a = (await post(otto, '/api/artikel', { typ: 'spiel', titel: 'Aufkleber-Test', plattform: 'PS3', barcode: '5026555416580', barcode2: '50265-55416627' })).json;
+  assert.equal(a.barcode2, '5026555416627', 'nur Ziffern');
+  for (const code of ['5026555416580', '5026555416627']) {
+    const scan = (await otto.api(`/api/katalog/barcode/${code}`)).json;
+    assert.equal(scan.treffer[0].id, a.katalog_id, code);
+    assert.deepEqual(scan.vorhandeneArtikel.map((x) => x.id), [a.id], code);
+  }
+  assert.equal((await otto.api('/api/artikel?q=5026555416627')).json.length, 1, 'Suche findet den zweiten Barcode');
+  const falsch = await otto.api(`/api/artikel/${a.id}`, { methode: 'PUT', daten: { barcode2: '123' } });
+  assert.equal(falsch.status, 400);
+  // Später nachgetragen: Zuordnung entsteht beim Speichern
+  await otto.api(`/api/artikel/${a.id}`, { methode: 'PUT', daten: { barcode2: '5026555416634' } });
+  assert.equal((await otto.api('/api/katalog/barcode/5026555416634')).json.treffer[0].id, a.katalog_id);
+});
+
+test('Barcode lernt die Ausgabe: Region und Variante für alle, Fassung nur für einen selbst', async () => {
+  const k = server.db.prepare("INSERT INTO katalog (quelle, externe_id, typ, titel, plattformen, status) VALUES ('eigen', 'test:ausgabe', 'spiel', 'Ausgabe-Test', '[\"PlayStation 3\"]', 'freigegeben') RETURNING id").pluck().get();
+  const v = server.db.prepare("INSERT INTO katalog_varianten (katalog_id, bezeichnung, status) VALUES (?, 'Erstauflage', 'freigegeben') RETURNING id").pluck().get(k);
+  const a = (await post(nina, '/api/artikel', { typ: 'spiel', titel: 'Ausgabe-Test', katalog_id: k, variante_id: v, region: 'pal_fr', edition: 'Platinum', barcode: '3307215000017' })).json;
+  const fremd = (await otto.api('/api/katalog/barcode/3307215000017')).json;
+  assert.equal(fremd.treffer[0].id, k);
+  assert.deepEqual(fremd.ausgaben[k], { region: 'pal_fr', variante_id: v, edition: null }, 'Fassung (Freitext) nur für einen selbst');
+  assert.equal((await nina.api('/api/katalog/barcode/3307215000017')).json.ausgaben[k].edition, 'Platinum');
+  // Geänderte Region wird nachgelernt
+  await nina.api(`/api/artikel/${a.id}`, { methode: 'PUT', daten: { region: 'pal_de' } });
+  assert.equal((await nina.api('/api/katalog/barcode/3307215000017')).json.ausgaben[k].region, 'pal_de');
+});

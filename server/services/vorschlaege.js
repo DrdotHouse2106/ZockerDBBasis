@@ -213,15 +213,31 @@ export function erstelleVorschlagDienst(db, { katalog, dateien, zentrale, plattf
     let p = plattformen.zuordnen(name);
     if (!p) {
       p = db.prepare(`INSERT INTO plattformen (name, kurz, hersteller, typ, erscheinungsjahr) VALUES (?, ?, ?, ?, ?) RETURNING *`)
-        .get(name, (kurz || name).slice(0, 20), hersteller || 'Sonstige', PLATTFORM_TYPEN.includes(typ) ? typ : 'konsole', erscheinungsjahr ?? null);
+        .get(name, (kurz || name.replace(/\s*\([^)]*\)/g, '').trim() || name).slice(0, 20), hersteller || 'Sonstige', PLATTFORM_TYPEN.includes(typ) ? typ : 'konsole', erscheinungsjahr ?? null);
       plattformen.indexNeuLaden();
     }
+    konsolenEintrag(p);
     const muster = `%${name.replace(/[\\%_]/g, (z) => `\\${z}`)}%`;
     for (const k of db.prepare("SELECT id, plattformen FROM katalog WHERE plattformen LIKE ? ESCAPE '\\'").all(muster)) {
       plattformen.verknuepfeKatalog(k.id, JSON.parse(k.plattformen || '[]'));
     }
     return plattformen.zuordnen(name);
   }
+
+  /**
+   * Das Gerät selbst muss sich als Konsole hinzufügen lassen: freigegebener Katalogeintrag mit dem Namen der Plattform,
+   * falls es noch keinen gibt (nicht für „Sonstiges“).
+   */
+  function konsolenEintrag(p) {
+    if (!p || p.typ === 'sonstige') return;
+    // Schon vorhanden: gleicher Name oder eine mit der Plattform verknüpfte Konsole (z. B. von Hand als „Radofin 3011“ angelegt)
+    if (db.prepare(`SELECT 1 FROM katalog k WHERE k.typ = 'konsole' AND (k.titel = ? COLLATE NOCASE
+      OR EXISTS (SELECT 1 FROM katalog_plattformen kp WHERE kp.katalog_id = k.id AND kp.plattform_id = ?))`).get(p.name, p.id)) return;
+    katalog.speichere({ quelle: 'eigen', externe_id: `plattform:${p.id}`, typ: 'konsole', titel: p.name, plattformen: [p.name],
+      hersteller: p.hersteller, erscheinungsjahr: p.erscheinungsjahr, status: 'freigegeben' });
+  }
+  // Früher angenommene Plattformen nachziehen
+  for (const p of db.prepare("SELECT p.* FROM plattformen p JOIN plattform_vorschlaege v ON v.plattform_id = p.id WHERE v.status = 'angenommen'").all()) konsolenEintrag(p);
 
   /** Moderation: annehmen (legt die Plattform an) oder ablehnen. Benachrichtigt den Einsender. */
   function entscheidePlattform(id, { annehmen, daten = {}, antwort }, moderator) {
@@ -286,6 +302,6 @@ export function erstelleVorschlagDienst(db, { katalog, dateien, zentrale, plattf
 
   return {
     fotos, variantenFotos, belegSpeichern, fotoHinzu, fotoEntfernen, darfSehen, sendeAnZentrale, aufraeumen, benutzerDateien,
-    plattformVorschlagen, plattformVorschlagAendern, plattformVorschlagVonInstanzAendern, eigenePlattformVorschlaege, offenePlattformVorschlaege, entscheidePlattform, legePlattformAn, pruefePlattformVorschlaege,
+    plattformVorschlagen, plattformVorschlagAendern, plattformVorschlagVonInstanzAendern, eigenePlattformVorschlaege, offenePlattformVorschlaege, entscheidePlattform, legePlattformAn, konsolenEintrag, pruefePlattformVorschlaege,
   };
 }

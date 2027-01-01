@@ -2,7 +2,8 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, leereZwischenspeicher } from './api.js';
 import { starteAbgleich, loeseKonflikt, zustand as offlineZustand, WARTESCHLANGE_EREIGNIS } from './offline.js';
 import { useRoute, passt, navigiere } from './router.js';
-import { SitzungKontext } from './sitzung.js';
+import { SitzungKontext, useSitzung } from './sitzung.js';
+import { istEinfach } from '../../shared/konstanten.js';
 import { istApp } from './zugang.js';
 import { HinweisAnbieter } from './komponenten/Hinweise.jsx';
 import Layout from './komponenten/Layout.jsx';
@@ -38,6 +39,8 @@ const SEITEN = {
   ideen: () => import('./seiten/Ideen.jsx'),
   kalender: () => import('./seiten/Kalender.jsx'),
   verliehen: () => import('./seiten/Verliehen.jsx'),
+  werkstatt: () => import('./seiten/Werkstatt.jsx'),
+  schnellerfassung: () => import('./seiten/Schnellerfassung.jsx'),
   lagerorte: () => import('./seiten/Lagerorte.jsx'),
   serien: () => import('./seiten/Serien.jsx'),
   zuordnen: () => import('./seiten/Zuordnen.jsx'),
@@ -70,6 +73,8 @@ const KonvoluteListe = spaeter(SEITEN.konvolute, 'KonvoluteListe');
 const Ideen = spaeter(SEITEN.ideen);
 const Kalender = spaeter(SEITEN.kalender);
 const Verliehen = spaeter(SEITEN.verliehen);
+const Werkstatt = spaeter(SEITEN.werkstatt);
+const Schnellerfassung = spaeter(SEITEN.schnellerfassung);
 const Lagerorte = spaeter(SEITEN.lagerorte);
 const Serien = spaeter(SEITEN.serien);
 const Zuordnen = spaeter(SEITEN.zuordnen);
@@ -81,10 +86,12 @@ const EmailBestaetigen = spaeter(SEITEN.kontoLinks, 'EmailBestaetigen');
 
 /** „/“ mit Zusatzmodul: zur Startseite des Moduls; alte Links mit Sammlungsfiltern (#/?typ=…) führen weiter zur Sammlung. */
 function Startseite({ route }) {
+  const { benutzer } = useSitzung();
   const filter = Object.fromEntries(Object.entries(route.parameter).filter(([k]) => !['app', 'wunsch', 'einladung', 'registrieren', 'zugang'].includes(k)));
   const hatFilter = Object.keys(filter).length > 0;
   useEffect(() => {
-    if (hatFilter) navigiere('/sammlung', filter, { ersetzen: true });
+    // Einfacher Modus – oder die Startfrage ist noch offen (sie steht oben auf der Sammlung): ohne Startseite des Moduls zur Sammlung
+    if (hatFilter || istEinfach(benutzer) || !benutzer?.touren?.startfrage) navigiere('/sammlung', filter, { ersetzen: true });
     else navigiere(MODUL.startseite.pfad, null, { ersetzen: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <Laden />;
@@ -98,6 +105,7 @@ function Seite({ route }) {
   if (pfad === '/') return MODUL.startseite ? <Startseite route={route} /> : <Sammlung route={route} />;
   if (pfad === '/sammlung') return <Sammlung route={route} />;
   if (pfad === '/neu') return <Hinzufuegen route={route} />;
+  if (pfad === '/neu/schnell') return <Schnellerfassung route={route} />;
   if (pfad === '/neu/formular') return <ArtikelFormular key={JSON.stringify(route.parameter)} route={route} />;
   if (pfad === '/statistik') return <Statistik route={route} />;
   if (pfad === '/einstellungen') return <Einstellungen route={route} />;
@@ -112,6 +120,7 @@ function Seite({ route }) {
   if (pfad === '/ideen') return <Ideen route={route} />;
   if (pfad === '/kalender') return <Kalender route={route} />;
   if (pfad === '/verliehen') return <Verliehen route={route} />;
+  if (pfad === '/werkstatt') return <Werkstatt route={route} />;
   if (pfad === '/lagerorte') return <Lagerorte route={route} />;
   if (pfad === '/serien') return <Serien route={route} />;
   if (pfad === '/zuordnen') return <Zuordnen route={route} />;

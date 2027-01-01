@@ -127,7 +127,8 @@ export default function Sammlung({ route }) {
   return (
     <Layout route={route} titel="Meine Sammlung">
       <div className="space-y-3">
-        <TourAngebot tour="erste-schritte" titel="Neu hier? Wir zeigen dir alles." />
+        <TourAngebot tour="sammlung" />
+        <TourAngebot tour="eintrag" nach="sammlung" />
         <SpendeFrage />
         {filter.ohne_katalog === '1' && <Nachzuordnung zurListe onFertig={() => setNeuLaden((n) => n + 1)} />}
         <Andockpunkt name="sammlung.oben" />

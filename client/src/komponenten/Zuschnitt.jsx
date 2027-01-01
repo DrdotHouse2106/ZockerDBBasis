@@ -1,4 +1,4 @@
-// Zuschnitt vor dem Hochladen: Format wählen (Original, Frei, Rund, 1:1, 4:3, 3:4), Rahmen mit dem Finger verschieben, Größe per Regler
+// Zuschnitt vor dem Hochladen: Foto drehen (↺/↻), Format wählen (Original, Frei, Rund, 1:1, 4:3, 3:4), Rahmen mit dem Finger verschieben, Größe per Regler
 // (bei „Frei“ Breite und Höhe getrennt – z. B. um aus einem Foto der Hülle genau das Cover auszuschneiden).
 // „Rund“ schneidet eine Disc kreisrund aus; außerhalb des Kreises bleibt das Bild durchsichtig (PNG).
 import { useEffect, useRef, useState } from 'react';
@@ -35,9 +35,10 @@ function rahmen(bild, format, groesse, mitte, frei) {
   return { x, y, b: bw, h: bh, ...(FORMATE.find((f) => f.value === format)?.rund ? { rund: true } : {}) };
 }
 
-/** Schneidet die Datei zu (JPEG, Qualität 0,92; rund als PNG mit durchsichtigem Rand); ohne Zuschnitt kommt die Originaldatei zurück. */
+/** Schneidet die Datei zu (JPEG, Qualität 0,92; rund als PNG mit durchsichtigem Rand); ohne Zuschnitt und Drehung kommt die Originaldatei zurück. */
 export async function zuschneiden(datei, bild, zuschnitt) {
-  if (!zuschnitt || !bild) return datei;
+  if (!bild || (!zuschnitt && !bild.gedreht)) return datei;
+  zuschnitt ??= { x: 0, y: 0, b: bild.width, h: bild.height };
   const leinwand = document.createElement('canvas');
   // Nicht größer als nötig – der Server verkleinert ohnehin auf seine Höchstmaße (rund: PNG, deshalb kleiner)
   const faktor = Math.min(1, (zuschnitt.rund ? 1600 : 3000) / Math.max(zuschnitt.b, zuschnitt.h));
@@ -81,6 +82,23 @@ export default function Zuschnitt({ datei, startFormat = 'original', onAenderung
     return () => URL.revokeObjectURL(url);
   }, [datei]);
 
+  // Um 90° drehen: Die gedrehte Leinwand ersetzt das Bild (ohne Zwischenspeichern als JPEG), der Rahmen beginnt neu
+  async function drehen(richtung) {
+    const { element, width: B, height: H } = bild;
+    const leinwand = document.createElement('canvas');
+    leinwand.width = H;
+    leinwand.height = B;
+    const ctx = leinwand.getContext('2d');
+    ctx.translate(H / 2, B / 2);
+    ctx.rotate((richtung * Math.PI) / 2);
+    ctx.drawImage(element, -B / 2, -H / 2);
+    const blob = await new Promise((fertig) => leinwand.toBlob(fertig, 'image/jpeg', 0.8));
+    if (!blob) return;
+    if (bild.gedreht) URL.revokeObjectURL(bild.url);
+    setBild({ element: leinwand, width: H, height: B, url: URL.createObjectURL(blob), gedreht: true });
+    setMitte({ x: 0.5, y: 0.5 });
+  }
+
   const z = rahmen(bild, format, groesse, mitte, frei);
   useEffect(() => { onAenderung?.({ bild, zuschnitt: z }); }, [bild, format, groesse, mitte.x, mitte.y, frei.b, frei.h]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -108,6 +126,8 @@ export default function Zuschnitt({ datei, startFormat = 'original', onAenderung
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Bildformat">
+        <button type="button" className="chip" onClick={() => drehen(-1)} aria-label="Nach links drehen" title="Nach links drehen">↺</button>
+        <button type="button" className="chip" onClick={() => drehen(1)} aria-label="Nach rechts drehen" title="Nach rechts drehen">↻</button>
         <span className="text-xs text-leise">Format:</span>
         {FORMATE.map((f) => (
           <button key={f.value} type="button" className={format === f.value ? 'chip-aktiv' : 'chip'} aria-pressed={format === f.value}

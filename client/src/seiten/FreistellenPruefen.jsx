@@ -126,7 +126,7 @@ export default function FreistellenPruefen({ route }) {
                 </button>
               </div>
             </div>
-            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {sichtbar.map((f) => (
                 <li key={f.id} className={`karte space-y-1 p-2 ${auswahl.has(f.id) ? 'border-akzent' : ''}`} data-testid="freistellen-uebernommen-foto">
                   <label className="flex cursor-pointer items-start gap-1.5 text-xs">
@@ -135,7 +135,7 @@ export default function FreistellenPruefen({ route }) {
                     <span className="min-w-0"><span className="block truncate font-semibold">{f.katalog_titel}</span>
                       <span className="block truncate text-leise">{[fotoKurz(f.art), f.farbe ?? f.variante, f.titel].filter(Boolean).join(' · ')}</span></span>
                   </label>
-                  <div className="grid grid-cols-2 gap-1" data-galerie>
+                  <div className="grid grid-cols-[2fr_1fr] items-end gap-1" data-galerie>
                     <a href={f.frei_url} target="_blank" rel="noreferrer" aria-label="Freigestellt groß ansehen">
                       <img src={f.frei_url} alt="Freigestellt (wird gezeigt)" loading="lazy" className="aspect-square w-full rounded object-contain" style={SCHACHBRETT} />
                     </a>
@@ -143,7 +143,7 @@ export default function FreistellenPruefen({ route }) {
                       <img src={f.url} alt="Original" loading="lazy" className="aspect-square w-full rounded bg-karte-hover object-contain" />
                     </a>
                   </div>
-                  <p className="flex justify-between text-[10px] text-leise"><span>gezeigt</span><span>Original</span></p>
+                  <p className="grid grid-cols-[2fr_1fr] gap-1 text-[10px] text-leise"><span>gezeigt</span><span>Original</span></p>
                 </li>
               ))}
             </ul>
@@ -161,7 +161,7 @@ export default function FreistellenPruefen({ route }) {
           <>
             <div className="karte flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
               <p><strong data-testid="freistellen-pruefen-anzahl">{anzahl(daten.gesamt)}</strong> {daten.gesamt === 1 ? 'Foto wartet' : 'Fotos warten'} auf deine Entscheidung.
-                <span className="text-leise"> Links das Original, rechts ohne Hintergrund.</span></p>
+                <span className="text-leise"> Groß ohne Hintergrund, klein das Original.</span></p>
               {daten.fotos.length > 1 && (
                 <button type="button" className="knopf-sekundaer px-3 py-1.5" disabled={alleLaufen} onClick={alleUebernehmen}>
                   {alleLaufen ? 'Wird übernommen …' : `Alle ${daten.fotos.length} übernehmen`}
@@ -180,20 +180,18 @@ export default function FreistellenPruefen({ route }) {
                       </span>
                     )}
                   </div>
-                  {/* Antippen öffnet das Bild groß; in der Großansicht wischt man zwischen Original und freigestellter Version */}
-                  <div className="grid grid-cols-2 gap-2" data-galerie>
-                    <figure className="space-y-1">
-                      <a href={f.url} target="_blank" rel="noreferrer" aria-label="Original groß ansehen" className="block">
-                        <img src={f.url} alt="Original" loading="lazy" className="aspect-square w-full rounded-lg bg-karte-hover object-contain" />
+                  {/* Freigestellte Version groß (Kanten prüfen), das Original klein in der Ecke; Antippen öffnet die Großansicht,
+                      dort wischt man zwischen beiden */}
+                  <div className="space-y-2" data-galerie>
+                    <a href={f.frei_url} target="_blank" rel="noreferrer" aria-label="Freigestellt groß ansehen" className="block">
+                      <img src={f.frei_url} alt="Freigestellt" loading="lazy" className="aspect-square w-full rounded-lg object-contain" style={SCHACHBRETT} />
+                    </a>
+                    <div className="flex items-center gap-2 text-xs text-leise">
+                      <a href={f.url} target="_blank" rel="noreferrer" aria-label="Original groß ansehen" className="block w-16 shrink-0">
+                        <img src={f.url} alt="Original" loading="lazy" className="aspect-square w-full rounded-md bg-karte-hover object-contain" />
                       </a>
-                      <figcaption className="text-center text-xs text-leise">Original</figcaption>
-                    </figure>
-                    <figure className="space-y-1">
-                      <a href={f.frei_url} target="_blank" rel="noreferrer" aria-label="Freigestellt groß ansehen" className="block">
-                        <img src={f.frei_url} alt="Freigestellt" loading="lazy" className="aspect-square w-full rounded-lg object-contain" style={SCHACHBRETT} />
-                      </a>
-                      <figcaption className="text-center text-xs text-leise">Freigestellt · antippen für groß</figcaption>
-                    </figure>
+                      <span>Oben freigestellt, hier das Original – antippen für groß, in der Großansicht zwischen beiden wischen.</span>
+                    </div>
                   </div>
                   <div className="flex gap-2">
                     <button type="button" className="knopf-primaer flex-1 justify-center px-2 py-1.5" disabled={beschaeftigt.has(f.id) || alleLaufen}

@@ -62,6 +62,27 @@ test('Barcode → Produktname → IGDB-Suche', async () => {
   }
 });
 
+test('Barcode-Dienst überlastet: Meldung und Wartezeit, der nächste Versuch klappt', async () => {
+  const { fetchFn } = falscheIgdb();
+  let zuSchnell = true;
+  const server = await starteTestServer({
+    env: { TWITCH_CLIENT_ID: 'id', TWITCH_CLIENT_SECRET: 'geheim', BARCODE_PROVIDERS: 'upcitemdb' },
+    fetchFn: async (url, optionen) => (!String(url).includes('upcitemdb') ? fetchFn(url, optionen)
+      : zuSchnell ? Response.json({ code: 'TOO_FAST' }, { status: 429 }) : Response.json({ items: [{ title: 'The Legend of Zelda - [NES] PAL' }] })),
+  });
+  try {
+    const c = await server.registriere('tester');
+    const erst = (await c.api('/api/katalog/barcode/045496630010')).json;
+    assert.deepEqual([erst.warten, erst.treffer.length, erst.produktname], [20, 0, null]);
+    assert.match(erst.fehler, /überlastet/);
+    zuSchnell = false;
+    const dann = (await c.api('/api/katalog/barcode/045496630010')).json;
+    assert.deepEqual([dann.warten, dann.fehler, dann.treffer[0].titel], [null, null, 'The Legend of Zelda']);
+  } finally {
+    await server.stoppe();
+  }
+});
+
 test('Gestufte Suche: IGDB nur bei wenigen eigenen Treffern, sonst auf Wunsch seitenweise', async () => {
   const anfragen = [];
   const fetchFn = async (url, optionen = {}) => {

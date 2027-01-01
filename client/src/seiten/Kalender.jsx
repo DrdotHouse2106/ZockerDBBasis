@@ -9,6 +9,7 @@ import { usePlattformen, nachHersteller } from '../plattformen.js';
 import { Andockpunkt } from '../erweiterungen.jsx';
 import Layout from '../komponenten/Layout.jsx';
 import Cover from '../komponenten/Cover.jsx';
+import { TourAngebot } from '../tour.jsx';
 
 const MONAT = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const TAG = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' });
@@ -64,6 +65,7 @@ export default function Kalender({ route }) {
   return (
     <Layout route={route} titel={vergangen ? 'Kürzlich erschienen' : 'Erscheint demnächst'}>
       <div className="space-y-4">
+        <TourAngebot tour="kalender" />
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" data-tour="kalender-auswahl">
           <button type="button" className={!vergangen ? 'chip-aktiv' : 'chip'} onClick={() => setze({ ansicht: null })}>Demnächst</button>
           <button type="button" className={vergangen ? 'chip-aktiv' : 'chip'} onClick={() => setze({ ansicht: 'erschienen' })}>Kürzlich erschienen</button>

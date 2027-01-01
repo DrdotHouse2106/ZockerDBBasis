@@ -9,8 +9,12 @@
 //   vorladen      – Ladefunktionen der Seiten, die im Leerlauf vorgeladen werden
 //   touren        – weitere geführte Touren (Aufbau wie client/src/touren.js)
 //   tourSchritte  – zusätzliche Schritte bestehender Touren: { tourId: [{ nach: schrittId, schritte: […] }] }
+//   einfachAus    – Andockpunkte, die im einfachen Modus (nur die Sammlung) leer bleiben, z. B. ['artikel.aktionen']
+//   startfrage    – Texte der Startfrage „einfach oder komplett?“: { einfach, komplett }
 import { Component, Suspense } from 'react';
 import modul from '@zockerdb/modul';
+import { useSitzung } from './sitzung.js';
+import { istEinfach } from '../../shared/konstanten.js';
 
 export const MODUL = modul ?? {};
 
@@ -24,8 +28,9 @@ class Leise extends Component {
 
 /** Rendert alle Komponenten, die Module für diesen Andockpunkt registriert haben (sonst nichts). */
 export function Andockpunkt({ name, ...props }) {
+  const { benutzer } = useSitzung();
   const liste = MODUL.andockpunkte?.[name] ?? [];
-  if (!liste.length) return null;
+  if (!liste.length || (istEinfach(benutzer) && MODUL.einfachAus?.includes(name))) return null;
   return liste.map((Komponente, i) => <Leise key={i}><Suspense fallback={null}><Komponente {...props} /></Suspense></Leise>);
 }
 

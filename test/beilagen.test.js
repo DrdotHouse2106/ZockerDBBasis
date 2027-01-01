@@ -54,6 +54,16 @@ test('Leere Verpackung / Nur OVP: keine Disc, keine Figur – nur Verpackung und
   assert.deepEqual(gesuchteFotos('spiel', gc, { nurVerpackung: true, beilagen: { ovp: true } }), ['foto_vorne', 'foto_hinten']);
   assert.deepEqual(gesuchteFotos('spiel', gc, { nurVerpackung: true, beilagen: { ovp: true, anleitung: true, beilagen: true } }), ['foto_vorne', 'foto_hinten', 'foto_anleitung', 'foto_beilagen']);
   assert.deepEqual(gesuchteFotos('merch', null, { nurVerpackung: true }), ['foto_vorne', 'foto_hinten']);
+  // Merch mit Beilagen (z. B. Soundtrack mit Trackliste, Karten, Magnet): Foto der Beilagen; Sockel allein zählt nicht
+  assert.deepEqual(gesuchteFotos('merch', null, { mitVerpackung: true, beilagen: { ovp: true, booklet: true, extras: true }, merchKategorie: 'musik' }),
+    ['foto_figur', 'foto_vorne', 'foto_hinten', 'foto_beilagen']);
+  assert.deepEqual(gesuchteFotos('merch', null, { beilagen: { sockel: true } }), ['foto_figur']);
+  assert.deepEqual(gesuchteFotos('merch', null, { beilagen: { anleitung: true } }), ['foto_figur', 'foto_beilagen']);
+  assert.deepEqual(gesuchteFotos('merch', null), ['foto_figur']);
+  // Steelbook: Artikel = Verpackung – nur vorne und hinten, egal ob lose oder mit Folie
+  assert.deepEqual(gesuchteFotos('merch', null, { merchKategorie: 'steelbook' }), ['foto_vorne', 'foto_hinten']);
+  assert.deepEqual(gesuchteFotos('merch', null, { merchKategorie: 'steelbook', mitVerpackung: true, beilagen: { ovp: true } }), ['foto_vorne', 'foto_hinten']);
+  assert.deepEqual(gesuchteFotos('merch', null, { merchKategorie: 'steelbook', beilagen: { extras: true } }), ['foto_vorne', 'foto_hinten', 'foto_beilagen']);
 });
 
 test('Inlay: Beschriftung je Datenträger, eigener Zustand mit Mängeln, Steelbook als Beilage', async () => {
@@ -164,4 +174,12 @@ test('Fehlt Inlay: eigene Stufe, aus den Beilagen abgeleitet, kein Inlay-Zustand
   assert.equal(k.hatInlayZustand({ typ: 'spiel', plattform: 'PlayStation 4', vollstaendigkeit: 'fehlt_inlay' }), false);
   assert.equal(vollstaendigkeitVon('ohne Inlay'), 'fehlt_inlay');
   assert.equal(vollstaendigkeitVon('missing cover'), 'fehlt_inlay');
+});
+
+test('Merch-Titelvorschlag aus Kategorie und Spiel', async () => {
+  const { merchTitelVorschlag } = await import('../shared/konstanten.js');
+  assert.equal(merchTitelVorschlag('steelbook', 'Far Cry Primal'), 'Far Cry Primal (Steelbook)');
+  assert.equal(merchTitelVorschlag('musik', 'Wanted: Dead'), 'Wanted: Dead – Original Soundtrack');
+  assert.equal(merchTitelVorschlag('figur', 'Zelda'), null);
+  assert.equal(merchTitelVorschlag('steelbook', null), null);
 });

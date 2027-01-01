@@ -70,7 +70,7 @@ const GLEICHE_ARTEN = ['foto_modul', 'foto_disc', 'foto_diskette', 'foto_anleitu
 
 export default function Fotos({
   katalogId, typ, plattform, artikelId = null, oeffentliche = [], vorauswahl = null, hinscrollen = false, onKatalogVerknuepft,
-  varianten = [], variante = null, standardVariante = null, fassung = null, region = null, nurVerpackung = false, neu = false, versiegelt = false, beilagen = null, mitVerpackung = false, merchKategorie = null,
+  onTitelbild = null, varianten = [], variante = null, standardVariante = null, fassung = null, region = null, nurVerpackung = false, neu = false, versiegelt = false, beilagen = null, mitVerpackung = false, merchKategorie = null,
 }) {
   const { status, benutzer, aktualisiere } = useSitzung();
   const zeigeHinweis = useHinweis();
@@ -225,10 +225,11 @@ export default function Fotos({
       </div>
 
       {frage && (
-        <div className="fixed inset-x-4 bottom-24 z-30 mx-auto max-w-md rounded-2xl border border-akzent/50 bg-karte p-4 shadow-xl" role="dialog" aria-label="Foto gesucht">
+        // Oben unter der Kopfleiste – unten erscheinen die Hinweise („… wurde hinzugefügt“) und würden die Knöpfe verdecken
+        <div className="fixed inset-x-4 top-[calc(env(safe-area-inset-top)+5rem)] z-30 mx-auto max-w-md rounded-2xl border border-akzent/50 bg-karte p-4 shadow-xl" role="dialog" aria-label="Foto gesucht">
           <p className="flex items-start gap-2 text-sm">
             <Symbol name="kamera" className="mt-0.5 size-5 shrink-0 text-akzent-hell" />
-            <span>Zu diesem Spiel fehlt noch ein Foto: <strong>{fotoKurz(frage)}{varianteName ? ` (${varianteName})` : ''}</strong>. Jetzt fotografieren? So sehen andere Sammler, wie es wirklich aussieht.</span>
+            <span>{typ === 'spiel' ? 'Zu diesem Spiel' : 'Zu diesem Artikel'} fehlt noch ein Foto: <strong>{fotoKurz(frage)}{varianteName ? ` (${varianteName})` : ''}</strong>. Jetzt fotografieren? So sehen andere Sammler, wie es wirklich aussieht.</span>
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button type="button" className="knopf-primaer px-3 py-1.5" onClick={() => fotografieren(frage)}>Jetzt fotografieren</button>
@@ -406,6 +407,12 @@ export default function Fotos({
                   )}
                   {benutzer && !f.eigenes && f.oeffentlich && <Andockpunkt name="foto.aktionen" foto={f} />}
                   {!f.eigenes && <Andockpunkt name="melden" bereich="medien" zielId={f.id} klein />}
+                  {onTitelbild && artikelId && f.artikel_id === artikelId && (
+                    <button type="button" onClick={() => onTitelbild(f)} className="rounded-lg p-1.5 text-leise hover:bg-karte-hover hover:text-text"
+                      title="Als Titelbild des Exemplars verwenden" aria-label="Als Titelbild verwenden">
+                      <Symbol name="bild" className="size-4" />
+                    </button>
+                  )}
                   {f.darf_bearbeiten && (
                     <button type="button" onClick={() => setBearbeitet(bearbeitet === f.id ? null : f.id)} className="rounded-lg p-1.5 text-leise hover:bg-karte-hover hover:text-text"
                       title="Fotoart, Plattform, Variante oder Bezeichnung ändern" aria-label="Foto bearbeiten" aria-expanded={bearbeitet === f.id} data-testid="foto-bearbeiten">
@@ -502,6 +509,7 @@ function FotoFormular({ artikelId, art, varianten, variante, fassung, fassungWor
   const vorher = gemerkt();
   // Im Konto eingeschaltet: „öffentlich zeigen“ ist bei jedem Upload vorausgewählt (je Foto abwählbar)
   const immerOeffentlich = useSitzung().benutzer?.fotos_oeffentlich === true;
+  const bekannt = 'teilen' in vorher || immerOeffentlich;
   const [datei, setDatei] = useState(null);
   const zuschnitt = useRef(null); // { bild, zuschnitt } aus <Zuschnitt>
   const [werte, setWerte] = useState({
@@ -603,7 +611,13 @@ function FotoFormular({ artikelId, art, varianten, variante, fassung, fassungWor
         </ul>
       </details>
       {teilenErlaubt ? (
-        <div className="space-y-2 text-sm">
+        // Einmal entschieden: eingeklappt mit der Auswahl als Zusammenfassung (vom letzten Foto übernommen, aufklappen zum Ändern)
+        <details open={!bekannt} className="space-y-2 text-sm" data-testid="foto-teilen">
+          <summary className="cursor-pointer text-sm">
+            <span className="font-semibold">Sichtbarkeit:</span>{' '}
+            {!werte.teilen ? 'nur für mich' : `Community${oeffentlichMoeglich && werte.oeffentlich ? ` · öffentlich${werte.name ? ' · mit meinem Namen' : ''}` : ''}`}
+            <span className="ml-1 text-xs text-akzent-hell underline">ändern</span>
+          </summary>
           <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1" checked={werte.teilen} onChange={haken('teilen')} />
             <span>Mit der Community teilen <span className="block text-xs text-leise">{moderator ? 'Als Moderator gibst du es direkt frei.' : 'Nach der Prüfung für alle angemeldeten Sammler sichtbar.'} Es bleibt dein Foto; löschen kannst du es jederzeit.</span></span>
@@ -627,7 +641,7 @@ function FotoFormular({ artikelId, art, varianten, variante, fassung, fassungWor
               <span>Meinen Anzeigenamen als Fotograf nennen <span className="block text-xs text-leise">Sonst steht dort „Sammler“.</span></span>
             </label>
           )}
-        </div>
+        </details>
       ) : (
         <p className="text-xs text-leise">Das Foto wird nur für dich gespeichert.</p>
       )}

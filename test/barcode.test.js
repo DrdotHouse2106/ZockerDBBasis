@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import { pruefzifferOk } from '../client/src/barcode.js';
+import { erstelleBarcodeDienst } from '../server/services/barcode.js';
 
 test('Prüfziffer: EAN-13, EAN-8, UPC-A; Fehllesungen werden verworfen', () => {
   assert.equal(pruefzifferOk('4005556004126'), true);
@@ -48,4 +49,15 @@ test('ZXing (WebAssembly) liest einen EAN-13 aus dem Bild', async () => {
   const treffer = await readBarcodes(ean13Bild('4005556004126'), { formats: ['EAN13'], tryHarder: true });
   assert.deepEqual(treffer.map((t) => t.text), ['4005556004126']);
   assert.equal(pruefzifferOk(treffer[0].text), true);
+});
+
+test('Barcode-Dienst: Abfragegrenze ist nicht „unbekannt“', async () => {
+  const dienst = (antwort, anbieter = ['upcitemdb']) => erstelleBarcodeDienst({ anbieter, openGtinDbQueryId: 'x' }, { fetchFn: async (url) => antwort(String(url)) });
+  const grenze = (code) => () => Response.json({ code }, { status: 429 });
+  await assert.rejects(dienst(grenze('TOO_FAST')).sucheProduktname('3665962015409'), (e) => e.warten === 20 && /überlastet/.test(e.message));
+  await assert.rejects(dienst(grenze('EXCEED_LIMIT')).sucheProduktname('3665962015409'), (e) => e.warten === null && /Tageslimit/.test(e.message));
+  assert.equal(await dienst(() => Response.json({ code: 'OK', items: [] })).sucheProduktname('3665962015409'), null);
+  // Kennt ein anderer Dienst den Code, spielt die Grenze keine Rolle
+  const beide = dienst((url) => (url.includes('upcitemdb') ? grenze('TOO_FAST')() : new Response('error=0\nname=Steelrising\n')), ['upcitemdb', 'opengtindb']);
+  assert.equal((await beide.sucheProduktname('3665962015409')).produktname, 'Steelrising');
 });

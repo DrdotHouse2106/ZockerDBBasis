@@ -2,6 +2,7 @@ import { DIGITAL_QUELLEN, beilageVorhanden, serienBezeichnung, titelUndAusgabe }
 import Cover from './Cover.jsx';
 import Abzeichen from './Abzeichen.jsx';
 import Symbol from './Symbole.jsx';
+import { useSitzung } from '../sitzung.js';
 
 /** Schriftzug für digitale Spiele: „DIGITAL · STEAM“, „DIGITAL · PLAYSTATION“ … */
 export const digitalBand = (a) => {
@@ -11,6 +12,8 @@ export const digitalBand = (a) => {
 };
 
 export default function ArtikelKarte({ artikel, href, exemplare }) {
+  // Demo-Konten: alles ist privat – das Schloss an jeder Karte sagt dort nichts
+  const demo = Boolean(useSitzung()?.benutzer?.demo);
   // „Horizon Zero Dawn: Complete Edition“ erscheint als „Horizon Zero Dawn“ mit der Ausgabe darunter (wie eine erfasste Edition)
   const { titel, ausgabe } = titelUndAusgabe(artikel.titel);
   const edition = artikel.edition || ausgabe;
@@ -25,7 +28,7 @@ export default function ArtikelKarte({ artikel, href, exemplare }) {
       <Cover url={artikel.bild_url} typ={artikel.typ} alt={artikel.titel} className="aspect-[3/4] w-full" band={digitalBand(artikel)} />
       <div className="flex flex-1 flex-col gap-1.5 p-3">
         <h3 className="line-clamp-2 text-sm leading-snug font-semibold">
-          {Boolean(artikel.privat) && <Symbol name="schloss" className="mr-1 inline size-3.5 align-[-2px] text-leise" titel="Privat – nur für dich sichtbar" />}
+          {Boolean(artikel.privat) && !demo && <Symbol name="schloss" className="mr-1 inline size-3.5 align-[-2px] text-leise" titel="Privat – nur für dich sichtbar" />}
           {titel}
         </h3>
         {artikel.plattform && (

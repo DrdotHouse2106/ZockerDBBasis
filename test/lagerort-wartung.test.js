@@ -22,9 +22,9 @@ test('Funktionen im Profil, Lagerort, Wartung und Beilagen', async () => {
     const anna = await server.registriere('anna');
 
     // Standardmäßig alles aus; nur bekannte Schlüssel werden gespeichert
-    assert.deepEqual((await anna.api('/api/konto')).json.funktionen, { lagerort: false, wartung: false, beilagen: false });
+    assert.deepEqual((await anna.api('/api/konto')).json.funktionen, { lagerort: false, wartung: false, beilagen: false, begleitet: false, einfach: false });
     const r0 = await anna.api('/api/konto', { methode: 'PUT', daten: { funktionen: { lagerort: true, wartung: true, boese: true } } });
-    assert.deepEqual(r0.json.funktionen, { lagerort: true, wartung: true, beilagen: false });
+    assert.deepEqual(r0.json.funktionen, { lagerort: true, wartung: true, beilagen: false, begleitet: false, einfach: false });
 
     const neu = (daten) => anna.api('/api/artikel', { methode: 'POST', daten: { typ: 'spiel', ...daten } }).then((r) => { assert.equal(r.status, 201, r.text); return r.json; });
     const zelda = await neu({ titel: 'Zelda', plattform: 'Super Nintendo', lagerort_ort: 'Wohnzimmer', lagerort_regal: 'Kallax', lagerort_fach: 'Fach 1' });

@@ -28,7 +28,7 @@ export function titelSchluessel(titel) {
 
 export function erstelleNachzuordnung(db, { katalog, benachrichtigungen = null, erweiterungen = null, onlineMoeglich = () => false, pause = PAUSE_ONLINE_MS }) {
   const q = {
-    offen: db.prepare(`SELECT a.id, a.titel, a.typ, a.plattform_id, a.katalog_id FROM artikel a LEFT JOIN katalog k ON k.id = a.katalog_id
+    offen: db.prepare(`SELECT a.id, a.titel, a.typ, a.plattform_id, a.region, a.katalog_id FROM artikel a LEFT JOIN katalog k ON k.id = a.katalog_id
       WHERE a.benutzer_id = @benutzer AND a.typ IN ('spiel', 'konsole')
         AND (a.katalog_id IS NULL OR (k.quelle = 'eigen' AND k.status = 'privat' AND k.erstellt_von = @benutzer))
         AND (@alle = 1 OR a.katalog_abgleich_am IS NULL)
@@ -74,6 +74,7 @@ export function erstelleNachzuordnung(db, { katalog, benachrichtigungen = null, 
         if (treffer) {
           const alt = artikel.katalog_id;
           q.verknuepfe.run(treffer.id, artikel.id);
+          for (const id of katalog.fotosMitnehmen(artikel, treffer.id, benutzer)) for (const fn of erweiterungen?.alle('medien.eingereicht') ?? []) fn(id);
           if (alt) katalog.loescheUngenutztenEigenen(alt, benutzer.id);
           stand.verknuepft += 1;
         } else q.versucht.run(artikel.id);

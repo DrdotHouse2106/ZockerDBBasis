@@ -4,6 +4,7 @@
 // (Wertschätzung eines Zusatzmoduls, sonst die eigene Schätzung am Artikel). Artikel mit selbst eingetragenem
 // Kaufpreis behalten ihn; verteilt wird nur der Rest. Die Summe der Anteile ergibt den Gesamtpreis auf den Cent.
 import { ValidierungsFehler, leerZuNull, leseEuro } from './validierung.js';
+import { exemplarCoverSql } from './cover.js';
 
 const AUFTEILUNGEN = ['gleich', 'wert'];
 
@@ -20,9 +21,15 @@ export function pruefeKonvolut(eingabe = {}) {
   const datum = leerZuNull(eingabe.kaufdatum);
   if (datum && !/^\d{4}(-\d{2}(-\d{2})?)?$/.test(datum)) fehler.kaufdatum = 'Bitte ein gültiges Datum angeben (auch nur Jahr).';
   const aufteilung = AUFTEILUNGEN.includes(eingabe.aufteilung) ? eingabe.aufteilung : 'gleich';
+  // Erwartete Anzahl Teile (optional) – sind so viele Stück erfasst, schlägt die Seite das Abschließen vor
+  let teile = null;
+  if (leerZuNull(eingabe.teile) !== null) {
+    teile = Number(eingabe.teile);
+    if (!Number.isInteger(teile) || teile < 1 || teile > 100_000) fehler.teile = 'Bitte eine ganze Zahl angeben (z. B. 35).';
+  }
   if (Object.keys(fehler).length) throw new ValidierungsFehler(fehler);
   return {
-    name, preis, kaufdatum: datum, aufteilung,
+    name, preis, kaufdatum: datum, aufteilung, teile,
     quelle: leerZuNull(eingabe.quelle)?.slice(0, 200) ?? null,
     notizen: leerZuNull(eingabe.notizen)?.slice(0, 5000) ?? null,
   };
@@ -90,20 +97,30 @@ export function erstelleKonvolutDienst(db, { erweiterungen }) {
     })();
   }
 
+  // Wert heute: Summe der Wertschätzungen (je Stück × Anzahl) – und wie viele Artikel überhaupt einen Wert haben
+  const wertStand = (artikel) => {
+    const mitWert = artikel.filter((a) => a.wert != null);
+    const summe = (f) => Math.round(mitWert.reduce((s, a) => s + (f(a) ?? 0) * (a.anzahl || 1), 0) * 100) / 100;
+    // Gewinn/Verlust nur über die Artikel mit Wert – sonst stünde dem ganzen Kaufpreis ein unvollständiger Wert gegenüber
+    return { wert_summe: summe((a) => a.wert), wert_bekannt: mitWert.length, bezahlt_mit_wert: summe((a) => a.kaufpreis) };
+  };
+  const artikelListe = db.prepare(`SELECT a.id, a.titel, a.plattform, a.typ, a.anzahl, a.kaufpreis, a.kaufpreis_anteilig, a.marktwert, a.katalog_id,
+      a.bild_datei, a.cover_url, a.region, a.zustand, a.vollstaendigkeit, ${exemplarCoverSql('a', 'kk')} AS katalog_cover_url
+    FROM artikel a LEFT JOIN katalog kk ON kk.id = a.katalog_id WHERE a.konvolut_id = ? ORDER BY a.titel COLLATE NOCASE`);
+
   function liste(benutzerId) {
     return db.prepare(`SELECT k.*, COUNT(a.id) AS artikel, COALESCE(SUM(a.anzahl), 0) AS stueck
       FROM konvolute k LEFT JOIN artikel a ON a.konvolut_id = k.id WHERE k.benutzer_id = ?
-      GROUP BY k.id ORDER BY COALESCE(k.kaufdatum, k.erstellt_am) DESC, k.id DESC`).all(benutzerId);
+      GROUP BY k.id ORDER BY k.abgeschlossen_am IS NOT NULL, COALESCE(k.kaufdatum, k.erstellt_am) DESC, k.id DESC`).all(benutzerId)
+      .map((k) => ({ ...k, ...wertStand(artikelListe.all(k.id).map((a) => ({ ...a, wert: wertVon(a) }))) }));
   }
 
   function hole(id, benutzerId) {
     const k = perId.get(Number(id));
     if (!k || k.benutzer_id !== benutzerId) return null;
-    const artikel = db.prepare(`SELECT a.id, a.titel, a.plattform, a.typ, a.anzahl, a.kaufpreis, a.kaufpreis_anteilig, a.marktwert, a.katalog_id,
-        a.bild_datei, a.cover_url, a.region, a.zustand, a.vollstaendigkeit, kk.cover_url AS katalog_cover_url
-      FROM artikel a LEFT JOIN katalog kk ON kk.id = a.katalog_id WHERE a.konvolut_id = ? ORDER BY a.titel COLLATE NOCASE`).all(k.id)
+    const artikel = artikelListe.all(k.id)
       .map((a) => ({ ...a, wert: wertVon(a), bild_url: a.bild_datei ? `/api/dateien/${a.bild_datei}` : a.cover_url || a.katalog_cover_url || null }));
-    return { ...k, artikel };
+    return { ...k, artikel, ...wertStand(artikel) };
   }
 
   return { aufteilen, liste, hole, wertVon };

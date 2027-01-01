@@ -69,3 +69,63 @@ test('Konvolut: Gesamtpreis wird verteilt, feste Preise bleiben, ungefähres Kau
     await server.stoppe();
   }
 });
+
+test('Konvolut: Anzahl Teile, abschließen und wieder öffnen', async () => {
+  const server = await starteTestServer();
+  try {
+    const c = await server.registriere('sammler2');
+    const k = (await c.api('/api/konvolute', { methode: 'POST', daten: { name: 'Xbox-Paket', preis: '110', teile: '2' } })).json;
+    assert.equal(k.teile, 2);
+    assert.equal((await c.api('/api/konvolute', { methode: 'POST', daten: { name: 'X', teile: 'viele' } })).status, 400);
+    await c.api('/api/artikel', { methode: 'POST', daten: { typ: 'spiel', titel: 'A', konvolut_id: k.id } });
+    await c.api('/api/artikel', { methode: 'POST', daten: { typ: 'spiel', titel: 'B', konvolut_id: k.id } });
+    const zu = (await c.api(`/api/konvolute/${k.id}`, { methode: 'PUT', daten: { abgeschlossen: true } })).json;
+    assert.ok(zu.abgeschlossen_am);
+    assert.equal(zu.teile, 2, 'Abschließen ändert die übrigen Angaben nicht');
+    const neu = (await c.api('/api/konvolute', { methode: 'POST', daten: { name: 'Offen' } })).json;
+    const liste = (await c.api('/api/konvolute')).json;
+    assert.deepEqual(liste.map((x) => x.id), [neu.id, k.id], 'abgeschlossene stehen hinten');
+    assert.equal(liste[1].stueck, 2);
+    const auf = (await c.api(`/api/konvolute/${k.id}`, { methode: 'PUT', daten: { abgeschlossen: false } })).json;
+    assert.equal(auf.abgeschlossen_am, null);
+  } finally {
+    await server.stoppe();
+  }
+});
+
+test('Konvolut-Liste zeigt dasselbe Bild wie die Sammlung (freigegebenes Foto ohne Katalog-Cover)', async () => {
+  const server = await starteTestServer();
+  try {
+    const anna = await server.registriere('anna');
+    const k = (await anna.api('/api/konvolute', { methode: 'POST', daten: { name: 'Steelbooks', preis: '10' } })).json;
+    const a = (await anna.api('/api/artikel', { methode: 'POST', daten: { typ: 'merch', titel: 'Stray (Steelbook)', konvolut_id: k.id } })).json;
+    const katalogId = server.db.prepare('SELECT katalog_id FROM artikel WHERE id = ?').pluck().get(a.id);
+    assert.ok(katalogId, 'Merch bekommt einen eigenen Katalogeintrag');
+    server.db.prepare(`INSERT INTO medien (katalog_id, artikel_id, benutzer_id, art, datei, mime, groesse, sichtbarkeit)
+      VALUES (?, ?, (SELECT benutzer_id FROM artikel WHERE id = ?), 'foto_vorne', 'vorne.webp', 'image/webp', 100, 'freigegeben')`).run(katalogId, a.id, a.id);
+    const sammlung = (await anna.api(`/api/artikel/${a.id}`)).json.bild_url;
+    assert.match(sammlung ?? '', /vorne\.webp/);
+    const liste = (await anna.api(`/api/konvolute/${k.id}`)).json.artikel;
+    assert.equal(liste[0].bild_url, sammlung);
+  } finally {
+    await server.stoppe();
+  }
+});
+
+test('Konvolut: bezahlt gegen Wert heute (Liste und Detail)', async () => {
+  const server = await starteTestServer();
+  try {
+    const anna = await server.registriere('anna');
+    const k = (await anna.api('/api/konvolute', { methode: 'POST', daten: { name: 'Kiste', preis: '20' } })).json;
+    await anna.api('/api/artikel', { methode: 'POST', daten: { typ: 'spiel', titel: 'A', konvolut_id: k.id, marktwert: '30', anzahl: 2 } });
+    await anna.api('/api/artikel', { methode: 'POST', daten: { typ: 'spiel', titel: 'B', konvolut_id: k.id } });
+    const d = (await anna.api(`/api/konvolute/${k.id}`)).json;
+    assert.equal(d.wert_summe, 60);
+    assert.equal(d.wert_bekannt, 1);
+    assert.equal(d.bezahlt_mit_wert, 13.34, 'Gewinn/Verlust nur über die Artikel mit Wert (A: 2 × 6,67 € Anteil)');
+    const l = (await anna.api('/api/konvolute')).json.find((x) => x.id === k.id);
+    assert.deepEqual([l.wert_summe, l.wert_bekannt], [60, 1]);
+  } finally {
+    await server.stoppe();
+  }
+});

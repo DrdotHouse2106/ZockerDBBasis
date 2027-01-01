@@ -4,11 +4,12 @@ import { mailHtml } from '../services/mail.js';
 import { MARKE } from '../../shared/marke.js';
 import { erstelleDrossel } from '../services/drossel.js';
 import { avatarVon } from '../../shared/konstanten.js';
+import { datenqualitaetBericht } from '../services/datenqualitaet.js';
 
 // Nur über die .env änderbar – zur Information in der Oberfläche
 const NUR_ENV = ['APP_SECRET', 'DATABASE_PATH', 'UPLOAD_DIR', 'PORT', 'HOST', 'TRUST_PROXY', 'COOKIE_SECURE', 'SESSION_DAYS', 'REGISTRATIONS_PER_HOUR'];
 
-export function adminRouter({ db, konten, dateien, kontoLoeschung, speicher, sicherung, aktualisierung, mail, benachrichtigungen, igdb, einstellungen, konfiguration, erweiterungen, freistellen }) {
+export function adminRouter({ db, konten, dateien, kontoLoeschung, speicher, sicherung, aktualisierung, mail, benachrichtigungen, igdb, einstellungen, konfiguration, erweiterungen, freistellen, messung }) {
   const router = Router();
   const bestaetigungsDrossel = erstelleDrossel({ maxVersuche: 5 });
   const anzahlAdmins = () => db.prepare("SELECT COUNT(*) AS n FROM benutzer WHERE rolle = 'admin' AND gesperrt = 0").get().n;
@@ -156,6 +157,20 @@ export function adminRouter({ db, konten, dateien, kontoLoeschung, speicher, sic
   });
 
   // ── Datenbank-Sicherungen ─────────
+  // Datenqualität der Spiele als JSON-Datei zum Herunterladen (ohne Personenbezug)
+  router.get('/datenqualitaet', (_req, res) => {
+    res.attachment(`zockerdb-datenqualitaet-${new Date().toISOString().slice(0, 10)}.json`);
+    res.json(datenqualitaetBericht(db));
+  });
+  // Ladezeiten seit dem Start bzw. dem letzten Zurücksetzen (ohne Personenbezug)
+  router.get('/messung', (_req, res) => {
+    res.attachment(`zockerdb-ladezeiten-${new Date().toISOString().slice(0, 16).replace(':', '-')}.json`);
+    res.json(messung.bericht());
+  });
+  router.post('/messung/zuruecksetzen', (_req, res) => {
+    messung.zuruecksetzen();
+    res.json({ ok: true });
+  });
   router.get('/sicherungen', (_req, res) => res.json({ ...sicherung.status(), ...erweiterungen.sammle('admin.sicherungen') }));
   router.post('/sicherungen', async (_req, res) => {
     const s = await sicherung.lauf({ erzwingen: true });

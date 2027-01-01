@@ -1,7 +1,7 @@
 // Zustand & Wartung: Wartungsverlauf je Exemplar (Batterie, Recap, Laufwerk, Mods …), Wartungsmerkmale je Katalogeintrag
 // (Standard je Plattform und Artikeltyp, vom Moderationsteam überschreibbar, von allen vorschlagbar) und der Hinweis zum Batteriealter.
 import {
-  WARTUNGSARTEN, WARTUNGSMERKMALE, standardWartungsmerkmale, passendeWartungsarten, istModerator,
+  WARTUNGSARTEN, WARTUNGSMERKMALE, standardWartungsmerkmale, passendeWartungsarten, istModerator, beilageVorhanden, BEILAGE_OHNE,
 } from '../../shared/konstanten.js';
 import { ValidierungsFehler, leerZuNull } from './validierung.js';
 
@@ -39,7 +39,9 @@ export function erstelleWartungDienst(db) {
 
   const merkmaleArtikel = (a) => merkmaleKatalog(a.katalog_id, { plattformKurz: a.plattform_kurz, typ: a.typ });
 
-  const eintraege = (artikelId) => db.prepare('SELECT id, art, datum, notiz, erstellt_am FROM wartungen WHERE artikel_id = ? ORDER BY datum DESC, id DESC').all(artikelId);
+  // Offene Defekte zuerst, dann der Verlauf
+  const eintraege = (artikelId) => db.prepare('SELECT id, art, datum, notiz, teil, offen, erstellt_am FROM wartungen WHERE artikel_id = ? ORDER BY offen DESC, datum DESC, id DESC')
+    .all(artikelId).map((e) => ({ ...e, offen: Boolean(e.offen) }));
 
   /** Hinweis zum Batteriealter: seit dem letzten Tausch oder – ohne Tausch – seit dem Erscheinen. */
   function batterie(artikel, merkmale, liste) {
@@ -63,23 +65,76 @@ export function erstelleWartungDienst(db) {
   function info(artikel) {
     const { merkmale, quelle } = merkmaleArtikel(artikel);
     const liste = eintraege(artikel.id);
-    return { merkmale, merkmale_quelle: quelle, arten: passendeWartungsarten(merkmale).map((a) => a.value), eintraege: liste, batterie: batterie(artikel, merkmale, liste) };
+    return {
+      merkmale, merkmale_quelle: quelle, arten: passendeWartungsarten(merkmale).map((a) => a.value), eintraege: liste, batterie: batterie(artikel, merkmale, liste),
+      suchbasis: suchbasis(artikel),
+    };
   }
+
+  /** Grundlage für die Ersatzteilsuche: Plattform (bei Spielen und Zubehör der Titel dazu nicht – gesucht wird das Teil). */
+  function suchbasis(artikel) {
+    const p = artikel.plattform_id ? db.prepare('SELECT name, kurz FROM plattformen WHERE id = ?').get(artikel.plattform_id) : null;
+    return p?.name ?? artikel.plattform ?? artikel.titel ?? '';
+  }
+
+  const pruefeDatum = (roh) => {
+    const datum = leerZuNull(roh) ?? new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}(-\d{2}(-\d{2})?)?$/.test(datum) || Number(datum.slice(0, 4)) < 1970 || Number(datum.slice(0, 4)) > 2100) {
+      throw new ValidierungsFehler({ datum: 'Bitte ein gültiges Datum angeben (auch nur Jahr oder Monat).' });
+    }
+    return datum;
+  };
 
   function fuegeHinzu(benutzerId, artikel, eingabe = {}) {
     const art = String(eingabe.art ?? '');
     if (!ARTEN.includes(art)) throw new ValidierungsFehler({ art: 'Bitte eine Wartungsart wählen.' });
-    const datum = leerZuNull(eingabe.datum) ?? new Date().toISOString().slice(0, 10);
-    if (!/^\d{4}(-\d{2}(-\d{2})?)?$/.test(datum) || Number(datum.slice(0, 4)) < 1970 || Number(datum.slice(0, 4)) > 2100) {
-      throw new ValidierungsFehler({ datum: 'Bitte ein gültiges Datum angeben (auch nur Jahr oder Monat).' });
-    }
+    const offen = art === 'defekt';
+    const teil = leerZuNull(eingabe.teil)?.slice(0, 120) ?? null;
+    if (offen && !leerZuNull(eingabe.notiz)) throw new ValidierungsFehler({ notiz: 'Was ist kaputt? Bitte kurz beschreiben (z. B. „Laser liest keine CDs“).' });
+    const datum = pruefeDatum(eingabe.datum);
     const notiz = leerZuNull(eingabe.notiz);
     if (notiz && notiz.length > 1000) throw new ValidierungsFehler({ notiz: 'Maximal 1000 Zeichen.' });
     if (db.prepare('SELECT COUNT(*) FROM wartungen WHERE artikel_id = ?').pluck().get(artikel.id) >= 200) {
       throw new ValidierungsFehler({ art: 'Höchstens 200 Einträge je Exemplar.' });
     }
-    db.prepare('INSERT INTO wartungen (artikel_id, benutzer_id, art, datum, notiz) VALUES (?, ?, ?, ?, ?)').run(artikel.id, benutzerId, art, datum, notiz);
+    db.prepare('INSERT INTO wartungen (artikel_id, benutzer_id, art, datum, notiz, teil, offen) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(artikel.id, benutzerId, art, datum, notiz, teil, offen ? 1 : 0);
     db.prepare("UPDATE artikel SET aktualisiert_am = datetime('now') WHERE id = ?").run(artikel.id);
+  }
+
+  /** Defekt behoben: wird zum normalen Eintrag (Reparatur, Laufwerk …) mit Datum; die Beschreibung bleibt, ergänzt um die Notiz. */
+  function behebe(benutzerId, id, eingabe = {}) {
+    const w = db.prepare('SELECT * FROM wartungen WHERE id = ? AND benutzer_id = ? AND offen = 1').get(Number(id), benutzerId);
+    if (!w) return null;
+    const art = String(eingabe.art ?? 'reparatur');
+    if (!ARTEN.includes(art) || art === 'defekt') throw new ValidierungsFehler({ art: 'Bitte eine Wartungsart wählen.' });
+    const zusatz = leerZuNull(eingabe.notiz);
+    if (zusatz && zusatz.length > 500) throw new ValidierungsFehler({ notiz: 'Maximal 500 Zeichen.' });
+    const notiz = [w.notiz, zusatz].filter(Boolean).join(' – ').slice(0, 1000);
+    db.prepare('UPDATE wartungen SET offen = 0, art = ?, datum = ?, notiz = ? WHERE id = ?').run(art, pruefeDatum(eingabe.datum), notiz, w.id);
+    db.prepare("UPDATE artikel SET aktualisiert_am = datetime('now') WHERE id = ?").run(w.artikel_id);
+    return w.artikel_id;
+  }
+
+  /**
+   * Werkstatt: alle eigenen Exemplare mit offenen Defekten, Konsolen mit fehlendem Netzteil, Kabel oder Controller (laut
+   * Beilagen-Checkliste – ohne ausgefüllte Checkliste ist unbekannt, was fehlt) und die letzten erledigten Arbeiten.
+   */
+  function werkstatt(benutzerId) {
+    const exemplar = `a.id AS artikel_id, a.titel, a.typ, a.plattform_id, a.plattform, a.cover_url, a.bild_datei, p.name AS plattform_name, p.kurz AS plattform_kurz`;
+    const offen = db.prepare(`SELECT w.id, w.art, w.datum, w.notiz, w.teil, ${exemplar} FROM wartungen w JOIN artikel a ON a.id = w.artikel_id
+      LEFT JOIN plattformen p ON p.id = a.plattform_id WHERE w.benutzer_id = ? AND w.offen = 1 ORDER BY w.datum, w.id`).all(benutzerId);
+    const FEHLT = [['netzteil', 'Netzteil'], ['kabel', 'AV-/HDMI-Kabel'], ['controller', 'Controller']];
+    const fehlend = [];
+    for (const a of db.prepare(`SELECT a.beilagen, ${exemplar} FROM artikel a LEFT JOIN plattformen p ON p.id = a.plattform_id
+      WHERE a.benutzer_id = ? AND a.typ = 'konsole' AND a.bestand IN ('besitz', 'verpackung') AND a.beilagen IS NOT NULL`).all(benutzerId)) {
+      const b = lies(a.beilagen) ?? {};
+      const teile = FEHLT.filter(([k]) => !beilageVorhanden(b[k]) && b[k] !== BEILAGE_OHNE).map(([, label]) => label);
+      if (teile.length) fehlend.push({ ...a, beilagen: undefined, fehlt: teile });
+    }
+    const erledigt = db.prepare(`SELECT w.id, w.art, w.datum, w.notiz, ${exemplar} FROM wartungen w JOIN artikel a ON a.id = w.artikel_id
+      LEFT JOIN plattformen p ON p.id = a.plattform_id WHERE w.benutzer_id = ? AND w.offen = 0 ORDER BY w.datum DESC, w.id DESC LIMIT 30`).all(benutzerId);
+    return { offen, fehlend, erledigt };
   }
 
   function loesche(benutzerId, id) {
@@ -127,5 +182,5 @@ export function erstelleWartungDienst(db) {
     return v;
   }
 
-  return { merkmaleKatalog, info, fuegeHinzu, loesche, mods, aendereMerkmale, offeneVorschlaege, entscheide };
+  return { merkmaleKatalog, info, fuegeHinzu, behebe, werkstatt, loesche, mods, aendereMerkmale, offeneVorschlaege, entscheide };
 }

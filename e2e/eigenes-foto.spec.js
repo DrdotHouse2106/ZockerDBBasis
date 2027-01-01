@@ -28,3 +28,20 @@ test('Eigenes Foto: freier Zuschnitt vor dem Speichern, Abbrechen lädt nichts h
   const bild = await sharp(await (await page.request.get(artikel.bild_url)).body()).metadata();
   expect(bild.width).toBeLessThan(bild.height * 1.1);
 });
+
+test('Eigenes Foto: vor dem Speichern drehen', async ({ page }) => {
+  await anmelden(page, 'eigenes_foto_drehen_e2e');
+  const a = await (await page.request.post('/api/artikel', { data: { typ: 'spiel', titel: 'Drehtest (E2E)' } })).json();
+  const foto = await sharp({ create: { width: 1600, height: 900, channels: 3, background: '#2a6f3a' } }).jpeg().toBuffer();
+  await page.goto(`/?app=1#/artikel/${a.id}`);
+  await page.getByRole('button', { name: /Weitere Aktionen/ }).click();
+  await page.locator('input[type="file"][accept^="image/jpeg"]').first().setInputFiles({ name: 'quer.jpg', mimeType: 'image/jpeg', buffer: foto });
+  const dialog = page.getByTestId('zuschnitt-dialog');
+  await dialog.getByRole('button', { name: 'Nach rechts drehen' }).click();
+  await expect(dialog.getByRole('img', { name: 'Ausgewähltes Foto' })).toHaveJSProperty('naturalHeight', 1600);
+  await dialog.getByRole('button', { name: 'Übernehmen' }).click();
+  await expect(page.getByText('Foto gespeichert.')).toBeVisible();
+  const artikel = await (await page.request.get(`/api/artikel/${a.id}`)).json();
+  const bild = await sharp(await (await page.request.get(artikel.bild_url)).body()).metadata();
+  expect(bild.height).toBeGreaterThan(bild.width);
+});

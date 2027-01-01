@@ -29,6 +29,28 @@ export function katalogZeileZuObjekt(zeile) {
 }
 
 /**
+ * Wo ein Katalogeintrag noch gebraucht wird (Exemplare, Wunschliste, Fotos/Scans, Ausgaben, Kommentare, Angebote …) – solange
+ * etwas davon existiert, bleibt ein eigener Eintrag erhalten.
+ */
+const VERWENDUNG = [['artikel', 'katalog_id'], ['artikel', 'spiel_katalog_id'], ['wunschliste', 'katalog_id'], ['medien', 'katalog_id'], ['katalog_varianten', 'katalog_id'],
+  ['kommentare', 'katalog_id'], ['angebote', 'katalog_id'], ['erfahrungsberichte', 'katalog_id'], ['externe_links', 'katalog_id'], ['spielhilfen', 'katalog_id'],
+  ['beleg_beitraege', 'katalog_id'], ['instanz_einreichungen', 'katalog_id'], ['artikel_erweiterungen', 'katalog_id']];
+
+/** Löscht den Katalogeintrag, wenn nichts mehr auf ihn verweist (ohne Rechteprüfung – nur für eigene, private Einträge aufrufen). */
+export function loescheWennUngenutzt(db, id) {
+  for (const [tabelle, spalte] of VERWENDUNG) {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(tabelle)) continue;
+    if (db.prepare(`SELECT 1 FROM ${tabelle} WHERE ${spalte} = ? LIMIT 1`).get(id)) return false;
+  }
+  try {
+    db.prepare('DELETE FROM katalog WHERE id = ?').run(id);
+    return true;
+  } catch {
+    return false; // noch anderweitig verknüpft
+  }
+}
+
+/**
  * Entfernt interne Moderationsangaben für Unbeteiligte: KI-Hinweise sieht nur das Moderationsteam,
  * Prüfnotizen nur Ersteller und Moderationsteam.
  */
@@ -115,15 +137,24 @@ export function erstelleKatalogDienst(db, { igdb, barcode, cache, plattformen, e
     FROM barcode_zuordnungen z JOIN katalog k ON k.id = z.katalog_id
     WHERE z.code = @code AND (k.status = 'freigegeben' OR z.benutzer_id = @benutzer)
     GROUP BY k.id ORDER BY eigene DESC, (k.status = 'freigegeben') DESC, anzahl DESC LIMIT 5`);
-  const zuordnungSchreiben = db.prepare(`INSERT INTO barcode_zuordnungen (code, katalog_id, benutzer_id, plattform_id) VALUES (?, ?, ?, ?)
-    ON CONFLICT (code, katalog_id, benutzer_id) DO UPDATE SET plattform_id = COALESCE(excluded.plattform_id, plattform_id)`);
+  const zuordnungSchreiben = db.prepare(`INSERT INTO barcode_zuordnungen (code, katalog_id, benutzer_id, plattform_id, region, variante_id, edition)
+    VALUES (@code, @katalog, @benutzer, @plattform_id, @region, @variante_id, @edition)
+    ON CONFLICT (code, katalog_id, benutzer_id) DO UPDATE SET plattform_id = COALESCE(excluded.plattform_id, plattform_id),
+      region = COALESCE(excluded.region, region), variante_id = excluded.variante_id, edition = excluded.edition`);
+  // Ausgabe zu Barcode und Spiel: Region und (freigegebene) Variante – eigene Zuordnung zuerst, sonst die häufigste; Fassung nur die eigene
+  const barcodeRegion = db.prepare(`SELECT region FROM barcode_zuordnungen WHERE code = @code AND katalog_id = @katalog AND region IS NOT NULL
+    GROUP BY region ORDER BY SUM(benutzer_id = @benutzer) DESC, COUNT(*) DESC LIMIT 1`).pluck();
+  const barcodeVariante = db.prepare(`SELECT z.variante_id FROM barcode_zuordnungen z JOIN katalog_varianten v ON v.id = z.variante_id AND v.katalog_id = z.katalog_id
+    WHERE z.code = @code AND z.katalog_id = @katalog AND (v.status = 'freigegeben' OR (z.benutzer_id = @benutzer AND v.erstellt_von = @benutzer))
+    GROUP BY z.variante_id ORDER BY SUM(z.benutzer_id = @benutzer) DESC, COUNT(*) DESC LIMIT 1`).pluck();
+  const barcodeEdition = db.prepare('SELECT edition FROM barcode_zuordnungen WHERE code = @code AND katalog_id = @katalog AND benutzer_id = @benutzer').pluck();
   // Plattform eines Barcodes: eigene Zuordnung zuerst, sonst die häufigste
   const barcodePlattform = db.prepare(`SELECT z.plattform_id, p.name FROM barcode_zuordnungen z JOIN plattformen p ON p.id = z.plattform_id
     JOIN katalog k ON k.id = z.katalog_id WHERE z.code = @code AND (k.status = 'freigegeben' OR z.benutzer_id = @benutzer)
     GROUP BY z.plattform_id ORDER BY SUM(z.benutzer_id = @benutzer) DESC, COUNT(*) DESC LIMIT 1`);
   // Eigene Exemplare mit diesem Barcode – das neueste zuerst; Ausgabe (Variante, Fassung, Region) dient als Vorauswahl beim nächsten Erfassen
   const artikelMitBarcode = db.prepare(`SELECT id, titel, plattform, typ, bestand, katalog_id, variante_id, edition, region, plattform_id
-    FROM artikel WHERE barcode = ? AND benutzer_id = ? ORDER BY id DESC`);
+    FROM artikel WHERE (barcode = @code OR barcode2 = @code) AND benutzer_id = @benutzer ORDER BY id DESC`);
 
   // Titel der Exemplare nachziehen, wenn sich der Katalogtitel ändert (z. B. deutscher Titel nachgetragen oder korrigiert) –
   // nur Exemplare, die noch den bisherigen Katalogtitel tragen; selbst umbenannte bleiben, wie sie sind
@@ -316,7 +347,8 @@ export function erstelleKatalogDienst(db, { igdb, barcode, cache, plattformen, e
     // Mit Verbindung zu zockerdb.de sucht die Zentrale (Katalog + IGDB), sonst IGDB mit eigenen Zugangsdaten.
     // Reine Nummern (z. B. eine eingetippte EAN) findet IGDB nie – dafür gibt es die Barcode-Suche.
     const zentral = Boolean(zentrale?.aktiv);
-    const onlineMoeglich = !nurZiffern(text) && (zentral || (igdb.konfiguriert && typ !== 'zubehoer' && typ !== 'merch'));
+    // Demo-Konten suchen nur im eigenen Katalog (keine Abfragen bei fremden Diensten).
+    const onlineMoeglich = !benutzer?.demo && !nurZiffern(text) && (zentral || (igdb.konfiguriert && typ !== 'zubehoer' && typ !== 'merch'));
     const fragen = onlineMoeglich && (onlineGewuenscht || lokal.length < mindestTreffer);
     let online = [];
     let fehler = null;
@@ -350,56 +382,24 @@ export function erstelleKatalogDienst(db, { igdb, barcode, cache, plattformen, e
     };
   }
 
+  /** Weitere Quellen der Zusatzmodule (z. B. eBay): nur als Vorschlag, wird nicht gespeichert und nicht an andere Installationen gegeben. */
+  async function ausZusatzmodulen(code, benutzer, bekannt) {
+    if (!benutzer.id || bekannt?.quelle === 'ebay') return null;
+    for (const fn of erweiterungen?.alle('barcode.produktname') ?? []) {
+      const gefunden = await fn(code, benutzer);
+      if (gefunden) return gefunden;
+    }
+    return null;
+  }
+
   /**
-   * Barcode auflösen:
-   *  1. Bereits zugeordnet (eigene Zuordnung oder zu einem freigegebenen Eintrag)?
-   *  2. Sonst Produktname über Barcode-Datenbanken ermitteln und bei IGDB suchen.
+   * Katalogeinträge zu einem Produktnamen. Händlertitel („… - Bonus Edition - Ps3 Boxed + Instructions“) schrittweise vereinfachen,
+   * bis ein Titel genau passt (sonst stünde z. B. nur eine Edition zur Wahl). Passt schon ein Eintrag im Katalog, wird IGDB nicht gefragt.
    */
-  async function sucheBarcode(code, benutzer) {
-    const varianten = barcodeVarianten(code);
-    const vorhandeneArtikel = varianten.flatMap((v) => artikelMitBarcode.all(v, benutzer.id));
-    const zugeordnet = varianten.flatMap((v) => barcodeZuordnung.all({ code: v, benutzer: benutzer.id })).map(katalogZeileZuObjekt);
-    let bekannt = varianten.map((v) => barcodeLesen.get(v)).find(Boolean);
-    const gelernt = varianten.map((v) => barcodePlattform.get({ code: v, benutzer: benutzer.id })).find(Boolean);
-    if (zugeordnet.length) {
-      return { code, produktname: bekannt?.produktname ?? null, quelle: 'lokal', suchbegriff: zugeordnet[0].titel,
-        treffer: zugeordnet, vorhandeneArtikel, fehler: null, plattform_id: gelernt?.plattform_id ?? null, plattform: gelernt?.name ?? null };
-    }
-
-    // Mit Verbindung zu zockerdb.de: Barcode dort auflösen (gemeinsam gelernte Barcodes, Barcode-Datenbanken, IGDB)
-    if (zentrale?.aktiv) {
-      try {
-        const r = await zentrale.barcode(code);
-        if (r.produktname && !bekannt) barcodeSchreiben.run({ code, produktname: r.produktname, quelle: r.quelle });
-        const treffer = db.transaction(() => r.treffer.map(speichere))().filter(Boolean);
-        const p = r.plattform ? plattformen?.zuordnen(r.plattform) : null;
-        return { code, produktname: r.produktname ?? bekannt?.produktname ?? null, quelle: r.quelle, suchbegriff: treffer[0]?.titel ?? null,
-          treffer, vorhandeneArtikel, fehler: null, plattform_id: p?.id ?? null, plattform: p?.name ?? null };
-      } catch (e) {
-        return { code, produktname: bekannt?.produktname ?? null, quelle: null, suchbegriff: null, treffer: [], vorhandeneArtikel,
-          fehler: e.status ? e.message : 'zockerdb.de ist gerade nicht erreichbar – der Barcode kann erst später erkannt werden. Du kannst den Titel auch per Suche finden.' };
-      }
-    }
-
-    let fehler = null;
-    if (!bekannt?.produktname) {
-      try {
-        const gefunden = await barcode.sucheProduktname(code);
-        if (gefunden) {
-          barcodeSchreiben.run({ code, produktname: gefunden.produktname, quelle: gefunden.quelle });
-          bekannt = { code, ...gefunden };
-        }
-      } catch (e) {
-        fehler = e.message;
-      }
-    }
-
-    const produktname = bekannt?.produktname ?? null;
+  async function sucheZuProduktname(produktname, benutzer) {
     let suchbegriff = produktname ? bereinigeProduktname(produktname) : null;
-    let treffer = [];
-    // Händlertitel („… - Bonus Edition - Ps3 Boxed + Instructions“) schrittweise vereinfachen, bis etwas passt.
-    // Passt schon ein Eintrag im Katalog, wird IGDB nicht gefragt.
-    // Treffer aller Begriffe sammeln, bis ein Titel genau passt (sonst stünde z. B. nur eine Edition zur Wahl).
+    let fehler = null;
+    const treffer = [];
     const begriffe = produktname ? suchbegriffe(produktname) : [];
     const ziele = new Set(begriffe.map(vergleichsTitel));
     const gesehen = new Set();
@@ -412,13 +412,76 @@ export function erstelleKatalogDienst(db, { igdb, barcode, cache, plattformen, e
       fehler ??= ergebnis.fehler;
       if (treffer.some((e) => [e.titel, e.titel_original].some((t) => t && ziele.has(vergleichsTitel(t))))) break;
     }
-    if (treffer.length) fehler = null;
+    return { treffer, suchbegriff, fehler };
+  }
+
+  /**
+   * Barcode auflösen:
+   *  1. Bereits zugeordnet (eigene Zuordnung oder zu einem freigegebenen Eintrag)?
+   *  2. Sonst Produktname über Barcode-Datenbanken ermitteln und bei IGDB suchen.
+   */
+  async function sucheBarcode(code, benutzer) {
+    const varianten = barcodeVarianten(code);
+    const vorhandeneArtikel = varianten.flatMap((v) => artikelMitBarcode.all({ code: v, benutzer: benutzer.id }));
+    const zugeordnet = varianten.flatMap((v) => barcodeZuordnung.all({ code: v, benutzer: benutzer.id })).map(katalogZeileZuObjekt);
+    let bekannt = varianten.map((v) => barcodeLesen.get(v)).find(Boolean);
+    const gelernt = varianten.map((v) => barcodePlattform.get({ code: v, benutzer: benutzer.id })).find(Boolean);
+    if (zugeordnet.length) {
+      const gefunden = varianten.find((v) => barcodeZuordnung.get({ code: v, benutzer: benutzer.id })) ?? code;
+      return { code, produktname: bekannt?.produktname ?? null, quelle: 'lokal', suchbegriff: zugeordnet[0].titel,
+        treffer: zugeordnet, vorhandeneArtikel, fehler: null, plattform_id: gelernt?.plattform_id ?? null, plattform: gelernt?.name ?? null,
+        ausgaben: ausgabenFuer(gefunden, zugeordnet, benutzer) };
+    }
+
+    // Mit Verbindung zu zockerdb.de: Barcode dort auflösen (gemeinsam gelernte Barcodes, Barcode-Datenbanken, IGDB)
+    if (zentrale?.aktiv && !benutzer.demo) {
+      try {
+        const r = await zentrale.barcode(code);
+        if (r.produktname && !bekannt) barcodeSchreiben.run({ code, produktname: r.produktname, quelle: r.quelle });
+        const treffer = db.transaction(() => r.treffer.map(speichere))().filter(Boolean);
+        const p = r.plattform ? plattformen?.zuordnen(r.plattform) : null;
+        return { code, produktname: r.produktname ?? bekannt?.produktname ?? null, quelle: r.quelle, suchbegriff: treffer[0]?.titel ?? null,
+          treffer, vorhandeneArtikel, fehler: treffer.length ? null : r.fehler, warten: treffer.length ? null : r.warten, plattform_id: p?.id ?? null, plattform: p?.name ?? null };
+      } catch (e) {
+        return { code, produktname: bekannt?.produktname ?? null, quelle: null, suchbegriff: null, treffer: [], vorhandeneArtikel,
+          fehler: e.status ? e.message : 'zockerdb.de ist gerade nicht erreichbar – der Barcode kann erst später erkannt werden. Du kannst den Titel auch per Suche finden.' };
+      }
+    }
+
+    let fehler = null;
+    let warten = null; // Sekunden, nach denen sich ein neuer Versuch lohnt (Barcode-Dienst überlastet)
+    if (!bekannt?.produktname && !benutzer.demo) {
+      try {
+        const gefunden = await barcode.sucheProduktname(code);
+        if (gefunden) {
+          barcodeSchreiben.run({ code, produktname: gefunden.produktname, quelle: gefunden.quelle });
+          bekannt = { code, ...gefunden };
+        }
+      } catch (e) {
+        fehler = e.message;
+        warten = e.warten ?? null;
+      }
+      const vorschlag = bekannt?.produktname ? null : await ausZusatzmodulen(code, benutzer, bekannt);
+      if (vorschlag) { bekannt = vorschlag; fehler = null; warten = null; }
+    }
+
+    let gesucht = await sucheZuProduktname(bekannt?.produktname, benutzer);
+    // Name bekannt, aber unbrauchbar (nichts im Katalog dazu): weitere Quellen fragen
+    if (bekannt?.produktname && !gesucht.treffer.length) {
+      const vorschlag = await ausZusatzmodulen(code, benutzer, bekannt);
+      const neu = vorschlag ? await sucheZuProduktname(vorschlag.produktname, benutzer) : null;
+      if (neu?.treffer.length) { bekannt = vorschlag; gesucht = neu; }
+    }
+    const produktname = bekannt?.produktname ?? null;
+    const { suchbegriff } = gesucht;
+    let { treffer } = gesucht;
+    fehler = treffer.length ? null : fehler ?? gesucht.fehler;
     // Plattform aus dem Produktnamen (z. B. „Ps3“): passende Einträge zuerst
     const plattformName = produktname ? plattformImNamen(produktname) : null;
     const p = plattformName ? plattformen?.zuordnen(plattformName) : null;
     // Beste Übereinstimmung mit dem Produktnamen zuerst (Hauptspiel vor Editionen/Zusatzinhalten), dann passende Plattform
     if (produktname) treffer = rangiereTreffer(treffer, suchbegriffe(produktname, 20), p?.name ?? null, NEBENTYPEN);
-    return { code, produktname, quelle: bekannt?.quelle ?? null, suchbegriff, treffer, vorhandeneArtikel, fehler, plattform_id: p?.id ?? null, plattform: p?.name ?? null };
+    return { code, produktname, quelle: bekannt?.quelle ?? null, suchbegriff, treffer, vorhandeneArtikel, fehler, warten, plattform_id: p?.id ?? null, plattform: p?.name ?? null };
   }
 
   /**
@@ -431,28 +494,60 @@ export function erstelleKatalogDienst(db, { igdb, barcode, cache, plattformen, e
     return zuordnungLoeschen.run(code, katalogId, benutzerId).changes;
   }
 
-  /**
-   * Löscht einen eigenen, privaten Katalogeintrag, den nichts mehr braucht (kein Exemplar, keine Wunschliste, keine Fotos/Scans, keine
-   * Ausgaben, Kommentare, Angebote …). Liefert true, wenn gelöscht wurde. Fremde oder freigegebene Einträge bleiben immer.
-   */
-  const VERWENDUNG = [['artikel', 'katalog_id'], ['artikel', 'spiel_katalog_id'], ['wunschliste', 'katalog_id'], ['medien', 'katalog_id'], ['katalog_varianten', 'katalog_id'],
-    ['kommentare', 'katalog_id'], ['angebote', 'katalog_id'], ['erfahrungsberichte', 'katalog_id'], ['externe_links', 'katalog_id'], ['spielhilfen', 'katalog_id'],
-    ['beleg_beitraege', 'katalog_id'], ['instanz_einreichungen', 'katalog_id'], ['artikel_erweiterungen', 'katalog_id']];
+  /** Löscht einen eigenen, privaten Katalogeintrag dieses Benutzers, den nichts mehr braucht. Liefert true, wenn gelöscht wurde. */
   function loescheUngenutztenEigenen(id, benutzerId) {
     const e = perId.get(id);
     if (!e || e.quelle !== 'eigen' || e.status !== 'privat' || e.erstellt_von !== benutzerId) return false;
-    for (const [tabelle, spalte] of VERWENDUNG) {
-      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(tabelle)) continue;
-      if (db.prepare(`SELECT 1 FROM ${tabelle} WHERE ${spalte} = ? LIMIT 1`).get(id)) return false;
-    }
-    db.prepare('DELETE FROM katalog WHERE id = ?').run(id);
-    return true;
+    return loescheWennUngenutzt(db, id);
+  }
+
+  const erneutPruefen = db.prepare(`UPDATE medien SET sichtbarkeit = 'eingereicht', oeffentlich = 0, oeffentlich_offen = oeffentlich_erlaubt
+    WHERE id = ? AND sichtbarkeit = 'freigegeben'`);
+
+  /**
+   * Exemplar wechselt den Katalogeintrag: seine eigenen Fotos und Scans ziehen mit (ältere ohne Exemplar-Zuordnung nur, wenn der
+   * Benutzer kein anderes Exemplar beim alten Eintrag hat und Plattform und Region passen). Die Variante gehört zum alten Eintrag und entfällt.
+   * Freigegebenes prüft die Moderation am neuen Eintrag erneut – sonst käme ein geprüftes Foto ungeprüft an jeden beliebigen Eintrag.
+   * `artikel` = Stand vor dem Wechsel. Liefert die IDs, die (wieder) auf Prüfung warten.
+   */
+  function fotosMitnehmen(artikel, neu, benutzer) {
+    if (!artikel.katalog_id || artikel.katalog_id === neu) return [];
+    const ids = db.prepare(`SELECT id FROM medien WHERE benutzer_id = @benutzer AND katalog_id = @alt AND (artikel_id = @id
+      OR (artikel_id IS NULL AND (plattform_id IS NULL OR plattform_id = @plattform) AND (region IS NULL OR region = @region)
+        AND NOT EXISTS (SELECT 1 FROM artikel a WHERE a.benutzer_id = @benutzer AND a.katalog_id = @alt AND a.id <> @id)))`).pluck()
+      .all({ benutzer: benutzer.id, alt: artikel.katalog_id, id: artikel.id, plattform: artikel.plattform_id ?? null, region: artikel.region ?? null });
+    const umziehen = db.prepare('UPDATE medien SET katalog_id = ?, variante_id = NULL, artikel_id = ? WHERE id = ?');
+    return ids.filter((id) => {
+      umziehen.run(neu, artikel.id, id);
+      return !istModerator(benutzer) && erneutPruefen.run(id).changes > 0;
+    });
+  }
+
+  /**
+   * Fassung des Exemplars geändert: seine Fotos ziehen mit, von Hand geänderte bleiben. Die Fassung ist freier Text am Foto –
+   * Freigegebenes prüft die Moderation deshalb erneut (wie beim Ändern am Foto selbst). Liefert die IDs, die auf Prüfung warten.
+   */
+  function fassungAnFotos(artikel, edition, benutzer) {
+    const norm = (t) => String(t ?? '').trim().slice(0, 60) || null;
+    if (!['spiel', 'konsole'].includes(artikel.typ) || norm(edition) === norm(artikel.edition)) return [];
+    const ids = db.prepare('UPDATE medien SET edition = ? WHERE artikel_id = ? AND benutzer_id = ? AND edition IS ? RETURNING id').pluck()
+      .all(norm(edition), artikel.id, benutzer.id, norm(artikel.edition));
+    return istModerator(benutzer) ? [] : ids.filter((id) => erneutPruefen.run(id).changes > 0);
   }
 
   /** Merkt sich, zu welchem Katalogeintrag ein Barcode gehört (lernender Cache, je Benutzer). */
-  function verknuepfeBarcode(code, katalogId, benutzerId, plattformId = null) {
+  function verknuepfeBarcode(code, katalogId, benutzerId, plattformId = null, ausgabe = {}) {
     if (!code || !katalogId || !perId.get(katalogId)) return;
-    zuordnungSchreiben.run(code, katalogId, benutzerId, plattformId ?? null);
+    zuordnungSchreiben.run({ code, katalog: katalogId, benutzer: benutzerId, plattform_id: plattformId ?? null,
+      region: ausgabe.region ?? null, variante_id: ausgabe.variante_id ?? null, edition: ausgabe.edition ?? null });
+  }
+
+  /** Gelernte Ausgabe je Treffer (Region, Variante, Fassung) – Vorauswahl beim Erfassen. */
+  function ausgabenFuer(code, treffer, benutzer) {
+    return Object.fromEntries(treffer.map((t) => {
+      const p = { code, katalog: t.id, benutzer: benutzer.id };
+      return [t.id, { region: barcodeRegion.get(p) ?? null, variante_id: barcodeVariante.get(p) ?? null, edition: barcodeEdition.get(p) ?? null }];
+    }));
   }
 
   /** Jeder Artikel braucht einen Katalogeintrag (für Scans, Kommentare, Varianten) – notfalls privat. */
@@ -467,7 +562,7 @@ export function erstelleKatalogDienst(db, { igdb, barcode, cache, plattformen, e
   }
 
   return {
-    speichere, aktualisiere, legeEigenenAn, regionalCover, coverFuerRegion, regionalCoverSetzen, moderiert, holeEintrag, holeSichtbar, sucheLokal, suche, sucheBarcode, verknuepfeBarcode, entferneBarcodeZuordnung, loescheUngenutztenEigenen, stelleSicherFuerArtikel,
+    speichere, aktualisiere, legeEigenenAn, regionalCover, coverFuerRegion, regionalCoverSetzen, moderiert, holeEintrag, holeSichtbar, sucheLokal, suche, sucheBarcode, verknuepfeBarcode, entferneBarcodeZuordnung, fotosMitnehmen, fassungAnFotos, loescheUngenutztenEigenen, stelleSicherFuerArtikel,
     deutscherKonsolenname, titelNachziehen,
   };
 }

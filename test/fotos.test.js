@@ -275,7 +275,7 @@ test('Migration: bestehende Spielfotos bekommen die Fassung, wenn der Hochladend
   const f1 = foto(eins);
   const f2 = foto(zwei);
   db.prepare('UPDATE medien SET edition = NULL').run();
-  db.pragma(`user_version = ${db.pragma('user_version', { simple: true }) - 9}`); // Fassung, Kameradaten, vier Freistell-Migrationen, Avatar, Exemplar und Region am Foto
+  db.pragma(`user_version = ${db.pragma('user_version', { simple: true }) - 19}`); // Fassung, Kameradaten, vier Freistell-Migrationen, Avatar, Exemplar, Region am Foto, Werkstatt, Katalog aufräumen, Konvolut-Abschluss, Merch ohne Region, Fotoregion angleichen, Kurznamen, zweiter Barcode, Ausgabe am Barcode, Fotos am neuen Katalogeintrag und Fassung am Foto
   db.close();
   db = oeffneDatenbank(datei);
   const edition = (id) => db.prepare('SELECT edition FROM medien WHERE id = ?').pluck().get(id);
@@ -334,6 +334,30 @@ test('Exemplar am Foto: Upload merkt sich das Exemplar, nur der Fotograf sieht d
     server.db.prepare("UPDATE medien SET sichtbarkeit = 'freigegeben' WHERE id = ?").run(m.id);
     const fremd = (await bernd.api(`/api/katalog/${a1.katalog_id}/medien`)).json.find((x) => x.id === m.id);
     assert.equal(fremd.artikel_id, null, 'andere sehen nicht, zu welchem Exemplar es gehört');
+  } finally {
+    await server.stoppe();
+  }
+});
+
+test('Foto des Exemplars als Titelbild: Kopie, nur eigene Fotos, Foto bleibt unabhängig löschbar', async () => {
+  const server = await starteTestServer();
+  try {
+    const anna = await server.registriere('anna');
+    const bernd = await server.registriere('bernd');
+    const a = (await anna.api('/api/artikel', { methode: 'POST', daten: { typ: 'merch', titel: 'Soundtrack (Steelbook)' } })).json;
+    const m = (await hochladen(anna, a.id, { puffer: await jpeg(), felder: { art: 'foto_vorne' } })).json;
+    assert.ok(m.id, JSON.stringify(m));
+    const b = (await bernd.api('/api/artikel', { methode: 'POST', daten: { typ: 'merch', titel: 'Fremd' } })).json;
+    assert.equal((await bernd.api(`/api/artikel/${b.id}/bild-aus-foto`, { methode: 'POST', daten: { medien_id: m.id } })).status, 404, 'fremdes Foto');
+    assert.equal((await bernd.api(`/api/artikel/${a.id}/bild-aus-foto`, { methode: 'POST', daten: { medien_id: m.id } })).status, 404, 'fremdes Exemplar');
+    const r = await anna.api(`/api/artikel/${a.id}/bild-aus-foto`, { methode: 'POST', daten: { medien_id: m.id } });
+    assert.equal(r.status, 200, r.text);
+    assert.match(r.json.bild_url, /^\/api\/dateien\//);
+    assert.equal((await anna.api(r.json.bild_url)).status, 200);
+    // Foto löschen: Titelbild bleibt (eigene Kopie)
+    assert.equal((await anna.api(`/api/medien/${m.id}`, { methode: 'DELETE' })).status, 204);
+    assert.equal((await anna.api(r.json.bild_url)).status, 200);
+    assert.equal((await bernd.api(r.json.bild_url)).status, 404, 'privat bleibt privat');
   } finally {
     await server.stoppe();
   }

@@ -268,7 +268,7 @@ test('Migration: Freistell-Spalten kommen auch auf Datenbanken, die die Migratio
   let db = oeffneDatenbank(datei);
   const ende = db.pragma('user_version', { simple: true });
   // Index direkt hinter der Nachhol-Migration (danach folgen weitere Migrationen, die hier nicht interessieren)
-  const nachFreistellen = ende - 4;
+  const nachFreistellen = ende - 13;
   const spalten = (tabelle) => db.prepare(`PRAGMA table_info(${tabelle})`).all().map((sp) => sp.name);
   const benutzer = db.prepare("INSERT INTO benutzer (benutzername, passwort_hash) VALUES ('alt', 'x') RETURNING id").pluck().get();
   /** Stand vor den Freistell-Migrationen herstellen: Spalten und Tabelle weg, Version wie angegeben. */
